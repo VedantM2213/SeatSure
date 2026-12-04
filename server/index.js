@@ -1,72 +1,105 @@
-import express from "express"
+import express from "express";
+import pool from "./db.js";
 
 const app = express();
 const PORT = 4000;
 
 app.use(express.json());
 
-let events = [
-    { id: 1 , title: "Indie Music Night", venue: "Andheri , Mumbai", date: "2027-01-20", price: 799},
-    { id: 2 , title: "Stand-up Comedy Show", venue: "Bandra , Mumbai", date: "2027-01-25", price: 499},
-]
-let nextId = 3;
-
 app.get("/", (req,res) => {
     res.send("Welcome to SeatSure!");
 });
 
-app.get("/health" , (req,res) => {
-    res.json({status : "ok"});
+//Health check : is the server up , and can it reach the database?
+app.get("/health", async (req,res) => {
+    try{
+        await pool.query("SELECT 1");
+        res.json({status:"ok", database:"connected"});
+    }catch(err){
+        console.error(err);
+        res.status(500).json({status:"error", database:"not connected"});
+    }
 });
 
-app.get("/api/events", (req,res) => {
-    res.json(events);
+//Get all events
+app.get("/api/events", async (req,res) => {
+    try{
+        const result = await pool.query("SELECT * FROM events ORDER BY event_date");
+        res.json(result.rows);
+    }catch(err){
+        console.error(err);
+        res.status(500).json({error:"Something went wrong"});
+    }
 });
 
-app.get("/api/events/:id", (req,res) => {
+//Get one event by id
+app.get("/api/events/:id" ,async (req,res) => {
     const id = Number(req.params.id);
-    const event = events.find((e) => e.id === id);
 
-    if(!event){
-        return res.status(404).json({error : "Event not found"});
+    if(!Number.isInteger(id)){
+        return res.status(400).json({error:"Event id must be a number"});
     }
+    
+    try{
+        const result = await pool.query("SELECT * FROM events WHERE id = $1", [id]);
 
-    res.json(event);
+        if(result.rows.length === 0){
+            return res.status(404).json({error:"Event not found"});
+        }
+
+        res.json(result.rows[0]);
+    }catch(err){
+        console.error(err);
+        res.status(500).json({error:"Something went wrong"}); 
+    }
 });
 
-app.post("/api/events", (req,res) => {
-    const {title , venue , date , price} = req.body;
+//Create a new event
+app.post("/api/events", async (req,res) => {
+    const { title, venue, event_date, price} = req.body;
 
-    if(!title || !venue || !date || !price){
-        return res.status(400).json({error : "title , venue , date , price are required"})
+    if(!title || !venue || !event_date || price === undefined){
+        return res.status(400).json({error:"title,venue,event_date and price are required"});
     }
 
-    const newEvent = {
-        id: nextID++,
-        title,
-        venue,
-        date,
-        price
-    };
-
-    events.push(newEvent);
-    res.status(201).json(newEvent);
-
+    try{
+        const result = await pool.query(
+            "INSERT INTO events (title,venue,event_date,price) VALUES ($1,$2,$3,$4) RETURNING*",
+            [title, venue, event_date, price]
+        );
+        res.status(201).json(result.rows[0]);
+    }catch(err){
+        if(err.code === "23514"){
+            return res.status(400).json({error:"Price must be 0 or more"});
+        }
+        console.error(err);
+        res.status(500).json({error:"Something went wrong"});
+    }
 });
 
-app.delete("/api/events/:id", (req,res)=>{
+//Delete an event
+app.delete('/api/events/:id', async (req,res) => {
     const id = Number(req.params.id);
-    const event = events.find((e) => e.id === id);
 
-    if(!event){
-        return res.status(404).json({error: "Event not found"});
+    if(!Number.isInteger(id)){
+        return res.status(400).json({error:"Event id must be a number"});
     }
 
-    events = events.filter((e) => e.id !== id);
-    res.json({message : "Event Deleted"});
+    try{
+        const result = await pool.query("DELETE FROM events WHERE id = $1", [id]);
+
+        if(result.rowCount===0){
+            return res.status(404).json({error:"Event not found"});
+        }
+
+        res.json({message:"Event deleted"});
+    }catch(err){
+        console.error(err);
+        res.status(500).json({error:"Something went wrong"});
+
+    }
 });
 
-app.listen(PORT, () =>{
-    console.log(`Server is running on http://localhost;${PORT}`);
+app.listen(PORT, () => {
+    console.log(`Server is running on http://localhost:${PORT}`);
 });
-
