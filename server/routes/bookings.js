@@ -86,4 +86,79 @@ router.post("/", requireAuth, async (req, res) => {
   }
 });
 
+// GET /api/bookings/my : the logged-in user's bookings
+router.get("/my", requireAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT b.id, b.status, b.total_amount, b.created_at,
+              e.id AS event_id, e.title, e.venue, e.event_date,
+              COALESCE(
+                array_agg(s.row_label || s.seat_number ORDER BY s.id) FILTER (WHERE s.id IS NOT NULL),
+                '{}'
+              ) AS seats
+       FROM bookings b
+       JOIN events e ON e.id = b.event_id
+       LEFT JOIN seats s ON s.booking_id = b.id
+       WHERE b.user_id = $1
+       GROUP BY b.id, e.id
+       ORDER BY b.created_at DESC`,
+      [req.user.userId]
+    );
+
+    res.json(result.rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Something went wrong" });
+  }
+});
+
+// PATCH /api/bookings/:id/cancel : cancel your own booking and free its seats
+router.patch("/:id/cancel", requireAuth, async (req, res) => {
+  const id = Number(req.params.id);
+
+  if (!Number.isInteger(id)) {
+    return res.status(400).json({ error: "Booking id must be a number" });
+  }
+
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const bookingResult = await client.query(
+      "SELECT * FROM bookings WHERE id = $1 FOR UPDATE",
+      [id]
+    );
+    const booking = bookingResult.rows[0];
+
+    if (!booking || booking.user_id !== req.user.userId) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Booking not found" });
+    }
+
+    if (booking.status === "cancelled") {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "This booking is already cancelled" });
+    }
+
+    await client.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [id]);
+
+    const freedResult = await client.query(
+      "UPDATE seats SET booking_id = NULL WHERE booking_id = $1 RETURNING row_label, seat_number",
+      [id]
+    );
+
+    await client.query("COMMIT");
+
+    const freedSeats = freedResult.rows.map((seat) => seat.row_label + seat.seat_number);
+    res.json({ message: "Booking cancelled", freed_seats: freedSeats });
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error(err);
+    res.status(500).json({ error: "Something went wrong" });
+  } finally {
+    client.release();
+  }
+});
+
 export default router;
