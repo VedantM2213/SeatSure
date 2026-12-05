@@ -1,0 +1,27 @@
+$kind: http-request
+name: http://localhost:4000/api/events
+description: ""
+url: http://localhost:4000/api/events
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"title\": \"Startup Pitch Night\",\r
+
+    \  \"venue\": \"Lower Parel, Mumbai\",\r
+
+    \  \"event_date\": \"2027-02-10\",\r
+
+    \  \"price\": 0,\r
+
+    \  \"rows\": 5,\r
+
+    \  \"seats_per_row\": 12\r
+
+    }"
+auth:
+  type: bearer
+  credentials:
+    token: "{{json_web_token_149m}}"
+order: 1000

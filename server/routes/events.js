@@ -37,27 +37,61 @@ router.get("/:id", async (req, res) => {
   }
 });
 
-// POST /api/events : create an event
+// POST /api/events : create an event and its seats (admin only)
 router.post("/", requireAuth, requireAdmin, async (req, res) => {
-  const { title, venue, event_date, price } = req.body;
+  const { title, venue, event_date, price, rows, seats_per_row } = req.body;
 
-  if (!title || !venue || !event_date || price === undefined) {
-    return res.status(400).json({ error: "title, venue, event_date and price are required" });
+  if (!title || !venue || !event_date || price === undefined || !rows || !seats_per_row) {
+    return res.status(400).json({ error: "title, venue, event_date, price, rows and seats_per_row are required" });
   }
 
+  if(!Number.isInteger(rows) || rows<1 || rows>26){
+    return res.status(400).json({error:"Rows must be a whole number from 1 to 26"});
+  }
+
+  if(!Number.isInteger(seats_per_row) || seats_per_row < 1 || seats_per_row > 30){
+    return res.status(400).json({error:"Seats per row must be a whole number from 1 to 30"});
+  }
+
+  const client = await pool.connect();
+
   try {
-    const result = await pool.query(
+
+    await client.query("BEGIN");
+
+    const eventResult = await client.query(
       "INSERT INTO events (title, venue, event_date, price) VALUES ($1, $2, $3, $4) RETURNING *",
       [title, venue, event_date, price]
     );
-    res.status(201).json(result.rows[0]);
-  } catch (err) {
-    if (err.code === "23514") {
-      return res.status(400).json({ error: "Price must be 0 or more" });
+
+    const event = eventResult.rows[0];
+    
+    for(let r=0; r<rows; r++){
+        const rowLabel = String.fromCharCode(65+r);
+
+        for(let n=1;n<=seats_per_row;n++){
+            await client.query(
+                "INSERT INTO seats (event_id, row_label, seat_number) VALUES ($1, $2, $3)",
+                [event.id, rowLabel, n]
+            );
+        }
     }
-    console.error(err);
-    res.status(500).json({ error: "Something went wrong" });
-  }
+
+    await client.query("COMMIT");
+
+    res.status(201).json({...event, total_seats: rows*seats_per_row});
+
+    }catch(err){
+        await client.query("ROLLBACK");
+
+        if(err.code==="23514"){
+            return res.status(400).json({error:"Price must be 0 or more"});
+        }
+        console.error(err);
+        res.status(500).json({error:"Something went wrong"});
+    }finally{
+        client.release();
+    }
 });
 
 // DELETE /api/events/:id : delete an event
@@ -80,6 +114,30 @@ router.delete("/:id", requireAuth, requireAuth, async (req, res) => {
     console.error(err);
     res.status(500).json({ error: "Something went wrong" });
   }
+});
+
+// GET /api/events/:id/seats : the seat map for one event (public)
+router.get("/:id/seats", async (req,res) => {
+    const id = Number(req.params.id);
+
+    if(!Number.isInteger(id)){
+        return res.status(400).json({error:"Event id must be a number "});
+    }
+
+    try{
+        const result = await pool.query(
+            `SELECT id, row_label, seat_number, booking_id IS NOT NULL AS is_booked
+            FROM seats
+            WHERE event_id = $1
+            ORDER BY row_label, seat_number`,
+            [id]
+        );
+
+        res.json(result.rows);
+    }catch(err){
+        console.error(err);
+        res.status(500).json({error:"Something went wrong"});
+    }
 });
 
 export default router;
