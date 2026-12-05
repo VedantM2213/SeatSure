@@ -2,6 +2,7 @@ import express from "express";
 import pool from "./db.js";
 import eventsRouter from "./routes/events.js";
 import authRouter from "./routes/auth.js";
+import bookingsRouter from "./routes/bookings.js";
 
 const app = express();
 const PORT = 4000;
@@ -26,6 +27,7 @@ app.get("/health", async (req, res) => {
 // Plug in the routers
 app.use("/api/events", eventsRouter);
 app.use("/api/auth", authRouter);
+app.use("/api/bookings", bookingsRouter);
 
 app.listen(PORT, () => {
   console.log(`Server is running on http://localhost:${PORT}`);
