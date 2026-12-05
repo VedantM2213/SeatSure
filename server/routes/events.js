@@ -1,5 +1,6 @@
 import express from "express";
 import pool from "../db.js";
+import { requireAuth, requireAdmin } from "../middleware/auth.js";
 
 const router = express.Router();
 
@@ -37,7 +38,7 @@ router.get("/:id", async (req, res) => {
 });
 
 // POST /api/events : create an event
-router.post("/", async (req, res) => {
+router.post("/", requireAuth, requireAdmin, async (req, res) => {
   const { title, venue, event_date, price } = req.body;
 
   if (!title || !venue || !event_date || price === undefined) {
@@ -60,7 +61,7 @@ router.post("/", async (req, res) => {
 });
 
 // DELETE /api/events/:id : delete an event
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", requireAuth, requireAuth, async (req, res) => {
   const id = Number(req.params.id);
 
   if (!Number.isInteger(id)) {
