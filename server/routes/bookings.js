@@ -113,6 +113,7 @@ router.get("/my", requireAuth, async (req, res) => {
 });
 
 // PATCH /api/bookings/:id/cancel : cancel your own booking and free its seats
+// PATCH /api/bookings/:id/cancel : cancel your own booking and free its seats
 router.patch("/:id/cancel", requireAuth, async (req, res) => {
   const id = Number(req.params.id);
 
@@ -125,8 +126,13 @@ router.patch("/:id/cancel", requireAuth, async (req, res) => {
   try {
     await client.query("BEGIN");
 
+    // CHANGE 1: also get the event's date, and lock only the booking row
     const bookingResult = await client.query(
-      "SELECT * FROM bookings WHERE id = $1 FOR UPDATE",
+      `SELECT b.*, e.event_date
+       FROM bookings b
+       JOIN events e ON e.id = b.event_id
+       WHERE b.id = $1
+       FOR UPDATE OF b`,
       [id]
     );
     const booking = bookingResult.rows[0];
@@ -139,6 +145,14 @@ router.patch("/:id/cancel", requireAuth, async (req, res) => {
     if (booking.status === "cancelled") {
       await client.query("ROLLBACK");
       return res.status(400).json({ error: "This booking is already cancelled" });
+    }
+
+    // CHANGE 2: past events can't be cancelled
+    const today = new Date().toISOString().slice(0, 10);
+
+    if (booking.event_date < today) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "This event has already happened, so it can't be cancelled" });
     }
 
     await client.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [id]);
