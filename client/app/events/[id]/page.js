@@ -21,11 +21,19 @@ export default function EventPage({ params }) {
 async function EventDetails({ params }) {
   const { id } = await params;
 
-  const [eventRes, seatsRes] = await Promise.all([
-    fetch(`${API_URL}/api/events/${id}`, { cache: "no-store" }),
-    fetch(`${API_URL}/api/events/${id}/seats`, { cache: "no-store" }),
-  ]);
+  let eventRes;
+  let seatsRes;
 
+  try {
+    [eventRes, seatsRes] = await Promise.all([
+      fetch(`${API_URL}/api/events/${id}`, { cache: "no-store" }),
+      fetch(`${API_URL}/api/events/${id}/seats`, { cache: "no-store" }),
+    ]);
+  } catch (err) {
+    return <p className="mt-6 text-red-700">Could not load this event. Please try again later.</p>;
+  }
+
+  // Keep notFound() OUTSIDE the try/catch (explained below)
   if (!eventRes.ok) {
     notFound();
   }

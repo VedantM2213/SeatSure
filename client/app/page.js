@@ -20,13 +20,15 @@ export default function HomePage() {
 
 // Fetches the events. Wrapped in Suspense above, so the rest of the page shows instantly.
 async function EventList() {
-  const res = await fetch(`${API_URL}/api/events`, { cache: "no-store" });
+  let events;
 
-  if (!res.ok) {
+  try {
+    const res = await fetch(`${API_URL}/api/events`, { cache: "no-store" });
+    if (!res.ok) throw new Error("Bad response");
+    events = await res.json();
+  } catch (err) {
     return <p className="mt-10 text-red-700">Could not load events. Please try again later.</p>;
   }
-
-  const events = await res.json();
 
   if (events.length === 0) {
     return <p className="mt-10 text-stone-600">No events yet. Check back soon!</p>;

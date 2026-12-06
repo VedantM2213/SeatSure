@@ -4,10 +4,11 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { API_URL } from "@/lib/api";
-import { saveAuth } from "@/lib/auth";
+import { useAuth } from "@/context/AuthContext";
 
 export default function SignupPage() {
   const router = useRouter();
+  const { login } = useAuth();
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -47,7 +48,7 @@ export default function SignupPage() {
         return;
       }
 
-      saveAuth(loginData.token, loginData.user);
+      login(loginData.token, loginData.user);
       router.push("/");
     } catch (err) {
       setError("Could not reach the server. Please try again.");
