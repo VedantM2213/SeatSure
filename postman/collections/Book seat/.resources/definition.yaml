@@ -1,5 +1,5 @@
 $kind: collection
 variables:
-  - key: json_web_token_0igh
+  - key: json_web_token_13z7
     secret: true
     disabled: false
