@@ -3,8 +3,10 @@ import pool from "./db.js";
 import eventsRouter from "./routes/events.js";
 import authRouter from "./routes/auth.js";
 import bookingsRouter from "./routes/bookings.js";
+import cors from "cors";
 
 const app = express();
+app.use(cors({ origin: process.env.CLIENT_URL }));
 const PORT = 4000;
 
 app.use(express.json());
