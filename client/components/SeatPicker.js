@@ -116,18 +116,22 @@ export default function SeatPicker({ event }) {
   }
 
   return (
-    <div className="mt-8 grid gap-6 lg:grid-cols-3">
+      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-3">
       {/* Seat map */}
-      <section className="rounded-2xl border border-stone-200 bg-white p-6 lg:col-span-2">
+      <section className="min-w-0 rounded-2xl border border-stone-200 bg-white p-4 sm:p-6 lg:col-span-2">
         <div className="mx-auto mb-8 max-w-md text-center">
           <div className="h-2 rounded-b-full bg-stone-900" />
           <p className="mt-2 text-xs font-semibold tracking-[0.3em] text-stone-500">STAGE</p>
         </div>
 
+        <p className="mb-3 text-center text-xs text-stone-500 sm:hidden">
+          Swipe sideways to see all seats →
+        </p>
+
         <div className="overflow-x-auto pb-2">
           <div className="mx-auto flex w-max flex-col gap-2">
             {rowLabels.map((row) => (
-              <div key={row} className="flex items-center gap-2">
+              <div key={row} className="flex items-center gap-1.5 sm:gap-2">
                 <span className="w-6 text-sm font-bold text-stone-500">{row}</span>
 
                 {rows[row].map((seat, index) => {
@@ -149,7 +153,7 @@ export default function SeatPicker({ event }) {
                       onClick={() => toggleSeat(seat)}
                       aria-label={`Seat ${row}${seat.seat_number}${seat.is_booked ? ", booked" : ""}`}
                       aria-pressed={isSelected}
-                      className={`h-9 w-9 rounded-t-lg rounded-b-sm border-2 text-xs font-semibold ${colors} ${isAisle ? "mr-6" : ""}`}
+                      className={`h-8 w-8 rounded-t-lg rounded-b-sm border-2 text-[11px] font-semibold sm:h-9 sm:w-9 sm:text-xs ${colors} ${isAisle ? "mr-4 sm:mr-6" : ""}`}
                     >
                       {seat.seat_number}
                     </button>
