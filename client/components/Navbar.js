@@ -31,6 +31,12 @@ export default function Navbar() {
             </Link>
           )}
 
+          {user?.role === "admin" && (
+            <Link href="/admin" className="text-orange-300 hover:text-orange-200">
+              Admin
+            </Link>
+          )}
+
           {!ready ? (
             <span className="h-9 w-24" />
           ) : user ? (

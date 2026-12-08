@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { API_URL } from "@/lib/api";
@@ -8,7 +8,14 @@ import { useAuth } from "@/context/AuthContext";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, user, ready } = useAuth();
+
+    // Already logged in? Go to the home page.
+  useEffect(() => {
+    if (ready && user) {
+      router.replace("/");
+    }
+  }, [ready, user]);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

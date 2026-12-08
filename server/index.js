@@ -4,10 +4,11 @@ import eventsRouter from "./routes/events.js";
 import authRouter from "./routes/auth.js";
 import bookingsRouter from "./routes/bookings.js";
 import cors from "cors";
+import adminRouter from "./routes/admin.js";
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_URL }));
-const PORT = 4000;
+const PORT = process.env.PORT || 4000;
 
 app.use(express.json());
 
@@ -30,6 +31,12 @@ app.get("/health", async (req, res) => {
 app.use("/api/events", eventsRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/bookings", bookingsRouter);
+app.use("/api/admin", adminRouter);
+
+// Any request that didn't match a route above
+app.use((req, res) => {
+  res.status(404).json({ error: "Route not found" });
+});
 
 app.listen(PORT, () => {
   console.log(`Server is running on http://localhost:${PORT}`);

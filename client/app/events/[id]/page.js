@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { API_URL } from "@/lib/api";
 import { formatDate, formatPrice } from "@/lib/format";
 
+export const metadata = { title: "Event details" };
+
 export default function EventPage({ params }) {
   return (
     <main className="mx-auto max-w-5xl px-6 py-10">

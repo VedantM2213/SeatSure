@@ -5,6 +5,8 @@ import SeatPicker from "@/components/SeatPicker";
 import { API_URL } from "@/lib/api";
 import { formatDate, formatPrice } from "@/lib/format";
 
+export const metadata = { title: "Pick your seats" };
+
 export default function SeatsPage({ params }) {
   return (
     <main className="mx-auto max-w-5xl px-6 py-10">

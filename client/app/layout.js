@@ -2,14 +2,17 @@ import { Geist } from "next/font/google";
 import "./globals.css";
 import Navbar from "@/components/Navbar";
 import { AuthProvider } from "@/context/AuthContext";
+import Footer from "@/components/Footer";
 
 const geist = Geist({ subsets: ["latin"] });
 
 export const metadata = {
-  title: "SeatSure",
+  title: {
+    default: "SeatSure",
+    template: "%s · SeatSure",
+  },
   description: "Book events and pick your exact seat",
 };
-
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
@@ -17,6 +20,7 @@ export default function RootLayout({ children }) {
         <AuthProvider>
           <Navbar />
           {children}
+          <Footer />
         </AuthProvider>
       </body>
     </html>
