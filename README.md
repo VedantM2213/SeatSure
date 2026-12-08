@@ -2,7 +2,16 @@
 
 A full-stack event ticket booking app where users pick their exact seats on a live seat map. Built to handle the hardest part of ticketing correctly: **two people can never book the same seat**, even when they click at the same moment.
 
-**Live demo:** _coming soon_
+**Live demo:** https://seatsure-alpha.vercel.app
+_(The free-tier backend sleeps when idle, so the first load can take up to a minute.)_
+
+![Seat picker](docs/screenshot/seats.png)
+
+## Screenshots
+
+| Home | My bookings | Admin |
+| --- | --- | --- |
+| ![Home](docs/screenshot/landing_page.png) | ![My bookings](docs/screenshot/my_bookings.png) | ![Admin](docs/screenshot/admin_panel.png) |
 
 ## Features
 
