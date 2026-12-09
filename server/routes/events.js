@@ -95,7 +95,7 @@ router.post("/", requireAuth, requireAdmin, async (req, res) => {
 });
 
 // DELETE /api/events/:id : delete an event
-router.delete("/:id", requireAuth, requireAuth, async (req, res) => {
+router.delete("/:id", requireAuth, requireAdmin, async (req, res) => {
   const id = Number(req.params.id);
 
   if (!Number.isInteger(id)) {
