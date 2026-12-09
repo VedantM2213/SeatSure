@@ -1,25 +1,39 @@
 import { formatDate, dateParts, formatPrice } from "@/lib/format";
 import Button from "@/components/Button";
 
-const bandColors = ["bg-orange-100", "bg-sky-100", "bg-lime-100", "bg-rose-100"];
+const posterStyles = [
+  "bg-brand text-white",
+  "bg-ink text-white",
+  "bg-sun text-ink",
+  "bg-tier-balcony text-white",
+  "bg-tier-silver text-white",
+  "bg-success text-white",
+];
 
-export default function EventCard({ event }) {
+export default function EventCard({ event, index }) {
   const { month, day } = dateParts(event.event_date);
-  const bandColor = bandColors[event.id % bandColors.length];
+  const posterStyle = posterStyles[index % posterStyles.length];
 
   return (
-    <article className="flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white">
-      <div className={`${bandColor} p-5`}>
-        <div className="w-16 rounded-lg bg-white py-2 text-center">
-          <p className="text-xs font-bold tracking-wide text-orange-700">{month}</p>
-          <p className="text-2xl font-bold leading-tight">{day}</p>
+    <article className="flex flex-col overflow-hidden rounded-3xl border border-line bg-white transition hover:-translate-y-1 hover:shadow-xl hover:shadow-ink/5">
+      <div className={`${posterStyle} relative flex h-56 flex-col justify-between overflow-hidden p-5`}>
+        <div aria-hidden="true" className="absolute -right-10 -top-10 h-36 w-36 rounded-full bg-white/10" />
+
+        <div className="relative w-14 rounded-xl bg-white py-1.5 text-center text-ink">
+          <p className="text-[11px] font-bold tracking-wide text-brand">{month}</p>
+          <p className="font-display text-xl font-bold leading-none">{day}</p>
         </div>
+
+        <p aria-hidden="true" className="relative line-clamp-2 font-display text-3xl font-bold leading-none tracking-tight">
+          {event.title}
+        </p>
       </div>
 
-      <div className="flex flex-1 flex-col gap-2 p-5">
-        <h2 className="text-xl font-semibold">{event.title}</h2>
-        <p className="text-stone-600">{event.venue}</p>
-        <p className="text-stone-600">{formatDate(event.event_date)}</p>
+      <div className="flex flex-1 flex-col gap-1.5 p-5">
+        <h3 className="text-lg font-semibold">{event.title}</h3>
+        <p className="text-sm text-muted">
+          {event.venue} · {formatDate(event.event_date)}
+        </p>
 
         <div className="mt-auto flex items-center justify-between pt-4">
           <p className="text-lg font-bold">{formatPrice(event.price)}</p>
