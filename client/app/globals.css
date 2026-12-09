@@ -1,2 +1,28 @@
 @import "tailwindcss";
 
+@theme {
+  --color-ink: #0E1014;
+  --color-ink-soft: #4A4E57;
+  --color-muted: #5B5F68;
+  --color-ground: #F7F6F3;
+  --color-line: #E6E3DD;
+  --color-brand: #D13F22;
+  --color-brand-dark: #A32F17;
+  --color-success: #0F7B4F;
+  --color-sun: #F2C14E;
+  --color-tier-gold: #C29A2E;
+  --color-tier-silver: #1F49D6;
+  --color-tier-balcony: #5B2FC9;
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-display: var(--font-space-grotesk), system-ui, sans-serif;
+}
+
+@layer base {
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+}
