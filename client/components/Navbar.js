@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -11,6 +11,15 @@ export default function Navbar() {
   const router = useRouter();
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
+
+    const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
+  const authReady = ready && hydrated;
+  const currentUser = authReady ? user : null;
 
   function closeMenu() {
     setMenuOpen(false);
@@ -32,7 +41,7 @@ export default function Navbar() {
 
         {/* Laptop: page links */}
         <div className="hidden items-center gap-1 md:flex">
-          <NavLinks user={user} pathname={pathname} onNavigate={closeMenu} />
+          <NavLinks user={currentUser} pathname={pathname} onNavigate={closeMenu} />
         </div>
 
         <div className="flex-1" />
@@ -43,7 +52,7 @@ export default function Navbar() {
           Mumbai
         </span>
         <div className="hidden items-center gap-2 md:flex">
-          <AccountArea user={user} ready={ready} onLogout={handleLogout} onNavigate={closeMenu} />
+          <AccountArea user={currentUser} ready={authReady} onLogout={handleLogout} onNavigate={closeMenu} />
         </div>
 
         {/* Phone: menu button */}
@@ -65,10 +74,10 @@ export default function Navbar() {
       {menuOpen && (
         <div id="mobile-menu" className="border-t border-line bg-white px-6 py-4 md:hidden">
           <div className="flex flex-col gap-1">
-            <NavLinks user={user} pathname={pathname} mobile onNavigate={closeMenu} />
+            <NavLinks user={currentUser} pathname={pathname} mobile onNavigate={closeMenu} />
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-            <AccountArea user={user} ready={ready} onLogout={handleLogout} onNavigate={closeMenu} />
+            <AccountArea user={currentUser} ready={authReady} onLogout={handleLogout} onNavigate={closeMenu} />
           </div>
         </div>
       )}
