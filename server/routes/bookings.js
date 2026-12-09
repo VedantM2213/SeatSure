@@ -56,9 +56,15 @@ router.post("/", requireAuth, async (req, res) => {
       return res.status(409).json({ error: `Sorry, these seats were just booked: ${takenLabels}` });
     }
 
-    // 2. Work out the total price
-    const eventResult = await client.query("SELECT price FROM events WHERE id = $1", [event_id]);
-    const total = eventResult.rows[0].price * seat_ids.length;
+    // 2. Work out the total: add up each seat's own tier price
+    const priceResult = await client.query(
+      `SELECT COALESCE(SUM(t.price), 0)::int AS total
+       FROM seats s
+       JOIN ticket_tiers t ON t.id = s.tier_id
+       WHERE s.id = ANY($1)`,
+      [seat_ids]
+    );
+    const total = priceResult.rows[0].total;
 
     // 3. Create the booking
     const bookingResult = await client.query(
