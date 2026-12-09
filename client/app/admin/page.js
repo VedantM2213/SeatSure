@@ -6,23 +6,15 @@ import { API_URL } from "@/lib/api";
 import { getToken } from "@/lib/auth";
 import { formatDate, formatPrice } from "@/lib/format";
 import { useAuth } from "@/context/AuthContext";
+import CreateEventForm from "@/components/admin/CreateEventForm";
 
-const emptyForm = {
-  title: "",
-  venue: "",
-  event_date: "",
-  price: "",
-  rows: "",
-  seats_per_row: "",
-};
+
 
 export default function AdminPage() {
   const { user, ready } = useAuth();
 
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [form, setForm] = useState(emptyForm);
-  const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -52,47 +44,11 @@ export default function AdminPage() {
     loadEvents();
   }, [ready, isAdmin]);
 
-  // ---------- One change handler for every form field ----------
-  function handleChange(e) {
-    setForm({ ...form, [e.target.name]: e.target.value });
-  }
-
-  // ---------- Create an event ----------
-  async function handleCreate(e) {
-    e.preventDefault();
+// ---------- After the form creates an event ----------
+  async function handleCreated(event) {
     setError("");
-    setNotice("");
-    setCreating(true);
-
-    try {
-      const res = await fetch(`${API_URL}/api/events`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${getToken()}`,
-        },
-        body: JSON.stringify({
-          ...form,
-          price: Number(form.price),
-          rows: Number(form.rows),
-          seats_per_row: Number(form.seats_per_row),
-        }),
-      });
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error || "Could not create the event.");
-        return;
-      }
-
-      setNotice(`Created "${data.title}" with ${data.total_seats} seats.`);
-      setForm(emptyForm);
-      await loadEvents();
-    } catch (err) {
-      setError("Could not reach the server. Please try again.");
-    } finally {
-      setCreating(false);
-    }
+    setNotice(`Created "${event.title}" with ${event.total_seats} seats.`);
+    await loadEvents();
   }
 
   // ---------- Delete an event ----------
@@ -185,62 +141,8 @@ export default function AdminPage() {
       )}
 
       {/* Create event form */}
-      <section className="mt-8 rounded-2xl border border-stone-200 bg-white p-6">
-        <h2 className="text-xl font-bold">Create an event</h2>
-
-        <form onSubmit={handleCreate} className="mt-5 grid gap-4 sm:grid-cols-2">
-          <Field label="Title" name="title" value={form.title} onChange={handleChange} required />
-          <Field label="Venue" name="venue" value={form.venue} onChange={handleChange} required />
-          <Field
-            label="Date"
-            name="event_date"
-            type="date"
-            value={form.event_date}
-            onChange={handleChange}
-            required
-          />
-          <Field
-            label="Price per seat (₹, 0 for free)"
-            name="price"
-            type="number"
-            min="0"
-            value={form.price}
-            onChange={handleChange}
-            required
-          />
-          <Field
-            label="Rows (1–26)"
-            name="rows"
-            type="number"
-            min="1"
-            max="26"
-            value={form.rows}
-            onChange={handleChange}
-            required
-          />
-          <Field
-            label="Seats per row (1–30)"
-            name="seats_per_row"
-            type="number"
-            min="1"
-            max="30"
-            value={form.seats_per_row}
-            onChange={handleChange}
-            required
-          />
-
-          <div className="sm:col-span-2">
-            <button
-              type="submit"
-              disabled={creating}
-              className="rounded-lg bg-orange-600 px-6 py-3 font-semibold text-white hover:bg-orange-700 disabled:opacity-60"
-            >
-              {creating ? "Creating..." : "Create event"}
-            </button>
-          </div>
-        </form>
-      </section>
-
+      <CreateEventForm onCreated={handleCreated} />
+      
       {/* Events table */}
       <section className="mt-8 rounded-2xl border border-stone-200 bg-white p-6">
         <h2 className="text-xl font-bold">All events</h2>
@@ -313,19 +215,3 @@ export default function AdminPage() {
   );
 }
 
-// A labelled input, reused for every form field
-function Field({ label, name, ...inputProps }) {
-  return (
-    <div>
-      <label htmlFor={name} className="block text-sm font-semibold">
-        {label}
-      </label>
-      <input
-        id={name}
-        name={name}
-        {...inputProps}
-        className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 focus:border-orange-600 focus:outline-none"
-      />
-    </div>
-  );
-}
