@@ -86,17 +86,22 @@ router.post("/", requireAuth, requireAdmin, async (req, res) => {
     );
 
     const event = eventResult.rows[0];
-    
-    for(let r=0; r<rows; r++){
-        const rowLabel = String.fromCharCode(65+r);
 
-        for(let n=1;n<=seats_per_row;n++){
-            await client.query(
-                "INSERT INTO seats (event_id, row_label, seat_number) VALUES ($1, $2, $3)",
-                [event.id, rowLabel, n]
-            );
-        }
-    }
+    // Every new event starts with one "Standard" tier at the given price
+    const tierResult = await client.query(
+      "INSERT INTO ticket_tiers (event_id, name, price) VALUES ($1, 'Standard', $2) RETURNING id",
+      [event.id, price]
+    );
+    const tierId = tierResult.rows[0].id;
+
+    // Create all the seats in ONE query: rows A, B, C... × seats 1, 2, 3...
+    await client.query(
+      `INSERT INTO seats (event_id, row_label, seat_number, tier_id)
+       SELECT $1, chr(64 + r), n, $2
+       FROM generate_series(1, $3::int) AS r,
+            generate_series(1, $4::int) AS n`,
+      [event.id, tierId, rows, seats_per_row]
+    );
 
     await client.query("COMMIT");
 
