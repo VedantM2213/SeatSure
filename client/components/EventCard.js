@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { formatDate, dateParts, formatPrice } from "@/lib/format";
+import Button from "@/components/Button";
 
 const bandColors = ["bg-orange-100", "bg-sky-100", "bg-lime-100", "bg-rose-100"];
 
@@ -23,12 +23,7 @@ export default function EventCard({ event }) {
 
         <div className="mt-auto flex items-center justify-between pt-4">
           <p className="text-lg font-bold">{formatPrice(event.price)}</p>
-          <Link
-            href={`/events/${event.id}`}
-            className="rounded-lg bg-orange-600 px-4 py-2 font-semibold text-white hover:bg-orange-700"
-          >
-            View seats
-          </Link>
+          <Button href={`/events/${event.id}`}>View seats</Button>
         </div>
       </div>
     </article>
