@@ -1,11 +1,12 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import Form from "next/form";
 import EventCard from "@/components/EventCard";
 import Button from "@/components/Button";
 import { getEvents } from "@/lib/events";
 import { formatDate, formatPrice } from "@/lib/format";
 
-export default function HomePage() {
+export default function HomePage({ searchParams }) {
   return (
     <main>
       {/* Hero: headline on the left, featured event on the right */}
@@ -38,11 +39,10 @@ export default function HomePage() {
         </Suspense>
       </section>
 
-      {/* All events */}
+      {/* All events, with search */}
       <section id="events" className="mx-auto max-w-7xl scroll-mt-24 px-6 py-12">
-        <h2 className="text-4xl font-bold">Upcoming in Mumbai</h2>
-        <Suspense fallback={<EventsSkeleton />}>
-          <EventList />
+        <Suspense fallback={<EventsSectionFallback />}>
+          <EventsSection searchParams={searchParams} />
         </Suspense>
       </section>
     </main>
@@ -51,7 +51,7 @@ export default function HomePage() {
 
 // The big dark card in the hero: the first event in the list
 async function FeaturedEvent() {
-  const events = await getEvents();
+  const events = await getEvents("");
   const featured = events?.[0];
 
   if (!featured) {
@@ -84,24 +84,87 @@ async function FeaturedEvent() {
   );
 }
 
-// The grid of event cards
-async function EventList() {
-  const events = await getEvents();
-
-  if (events === null) {
-    return <p className="mt-8 text-brand-dark">Could not load events. Please try again later.</p>;
-  }
-
-  if (events.length === 0) {
-    return <p className="mt-8 text-muted">No events yet. Check back soon!</p>;
-  }
+// Heading, search bar and results. Reads ?q= from the address.
+async function EventsSection({ searchParams }) {
+  const { q } = await searchParams;
+  const query = typeof q === "string" ? q.trim() : "";
+  const events = await getEvents(query);
 
   return (
-    <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-      {events.map((event, index) => (
-        <EventCard key={event.id} event={event} index={index} />
-      ))}
-    </div>
+    <>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <h2 className="text-4xl font-bold">{query ? `Results for “${query}”` : "Upcoming in Mumbai"}</h2>
+        <SearchForm defaultValue={query} />
+      </div>
+
+      {query && (
+        <Link href="/" scroll={false} className="mt-3 inline-block text-sm font-semibold text-brand hover:text-brand-dark">
+          ← Clear search
+        </Link>
+      )}
+
+      {events === null && <p className="mt-8 text-brand-dark">Could not load events. Please try again later.</p>}
+
+      {events?.length === 0 && (
+        <p className="mt-8 text-muted">
+          {query ? "No events match your search. Try another name or venue." : "No events yet. Check back soon!"}
+        </p>
+      )}
+
+      {events?.length > 0 && (
+        <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {events.map((event, index) => (
+            <EventCard key={event.id} event={event} index={index} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+// The search bar. A plain form: submitting it goes to /?q=whatever-you-typed
+function SearchForm({ defaultValue = "" }) {
+  return (
+    <Form
+      action="/"
+      scroll={false}
+      role="search"
+      className="flex w-full max-w-md items-center gap-2 rounded-2xl border border-line bg-white p-1.5 pl-4 focus-within:border-ink"
+    >
+      <label htmlFor="search" className="sr-only">
+        Search events
+      </label>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="shrink-0 text-muted">
+        <circle cx="11" cy="11" r="7" />
+        <path d="m20 20-3.5-3.5" />
+      </svg>
+      <input
+        key={defaultValue}
+        id="search"
+        name="q"
+        type="search"
+        defaultValue={defaultValue}
+        placeholder="Search by event or venue"
+        maxLength={100}
+        className="min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none placeholder:text-muted"
+      />
+      <Button type="submit" variant="dark">
+        Search
+      </Button>
+    </Form>
+  );
+}
+
+// Shown for a moment while the search results load
+function EventsSectionFallback() {
+  return (
+    <>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <h2 className="text-4xl font-bold">Upcoming in Mumbai</h2>
+        <SearchForm />
+      </div>
+      <EventsSkeleton />
+    </>
   );
 }
 

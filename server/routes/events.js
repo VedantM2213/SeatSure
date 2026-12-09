@@ -4,10 +4,31 @@ import { requireAuth, requireAdmin } from "../middleware/auth.js";
 
 const router = express.Router();
 
-// GET /api/events : get all events
+// GET /api/events : get all events, or search with ?q=jazz
 router.get("/", async (req, res) => {
+  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+
+  if (q.length > 100) {
+    return res.status(400).json({ error: "Search text is too long" });
+  }
+
   try {
-    const result = await pool.query("SELECT * FROM events ORDER BY event_date");
+    let result;
+
+    if (q) {
+      // Escape \ % _ so they're searched as normal characters
+      const pattern = "%" + q.replace(/[\\%_]/g, "\\$&") + "%";
+
+      result = await pool.query(
+        `SELECT * FROM events
+         WHERE title ILIKE $1 OR venue ILIKE $1
+         ORDER BY event_date`,
+        [pattern]
+      );
+    } else {
+      result = await pool.query("SELECT * FROM events ORDER BY event_date");
+    }
+
     res.json(result.rows);
   } catch (err) {
     console.error(err);
