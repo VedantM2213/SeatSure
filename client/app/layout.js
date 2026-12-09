@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Inter, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import Navbar from "@/components/Navbar";
@@ -23,7 +24,9 @@ export default function RootLayout({ children }) {
     <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable}`}>
       <body className="font-sans bg-ground text-ink antialiased">
         <AuthProvider>
-          <Navbar />
+          <Suspense fallback={<div className="h-[69px] border-b border-line bg-white" />}>
+            <Navbar />
+          </Suspense>
           {children}
           <Footer />
         </AuthProvider>
