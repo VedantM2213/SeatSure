@@ -62,6 +62,34 @@ export default function SeatPicker({ event }) {
     setBooking(true);
 
     try {
+      // Hold the seats first (the server only books seats you are holding)
+      const holdRes = await fetch(`${API_URL}/api/holds`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${getToken()}`,
+        },
+        body: JSON.stringify({ event_id: event.id, seat_ids: selected }),
+      });
+
+      if (!holdRes.ok) {
+        const holdData = await holdRes.json();
+
+        if (holdRes.status === 401) {
+          logout();
+          setError("Your session has expired. Please log in again.");
+          return;
+        }
+
+        setError(holdData.error || "Could not hold your seats. Please try again.");
+
+        if (holdRes.status === 409) {
+          setSelected([]);
+          await loadSeats();
+        }
+        return;
+      }
+
       const res = await fetch(`${API_URL}/api/bookings`, {
         method: "POST",
         headers: {
@@ -179,7 +207,7 @@ export default function SeatPicker({ event }) {
                     const isAisle = index === Math.floor(row.seats.length / 2) - 1;
 
                     let colors = `${tierBorder} bg-white text-ink-soft hover:bg-ground`;
-                    if (seat.is_booked) {
+                    if (seat.is_booked || seat.is_held) {
                       colors = "cursor-not-allowed border-line bg-line text-muted";
                     } else if (isSelected) {
                       colors = "border-brand bg-brand text-white";
@@ -189,9 +217,9 @@ export default function SeatPicker({ event }) {
                       <button
                         key={seat.id}
                         type="button"
-                        disabled={seat.is_booked}
+                        disabled={seat.is_booked || seat.is_held}
                         onClick={() => toggleSeat(seat)}
-                        aria-label={`Row ${row.label} seat ${seat.seat_number}, ${tiersById[seat.tier_id].name}${seat.is_booked ? ", taken" : ""}`}
+                        aria-label={`Row ${row.label} seat ${seat.seat_number}, ${tiersById[seat.tier_id].name}${seat.is_booked ? ", taken" : ""}${seat.is_held ? ", on hold" : ""}`}
                         aria-pressed={isSelected}
                         className={`h-8 w-8 rounded-t-lg rounded-b-sm border-2 text-[11px] font-semibold sm:h-9 sm:w-9 sm:text-xs ${colors} ${isAisle ? "mr-4 sm:mr-6" : ""}`}
                       >
