@@ -16,15 +16,40 @@ const tierStyles = {
   balcony: { border: "border-tier-balcony", swatch: "bg-tier-balcony" },
 };
 
+// Sends a request to our API with the login token. Returns { res, data }.
+async function callApi(method, path, body) {
+  const res = await fetch(`${API_URL}${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${getToken()}`,
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json();
+  return { res, data };
+}
+
+// 342 seconds → "05:42"
+function formatCountdown(totalSeconds) {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
 export default function SeatPicker({ event }) {
   const { user, logout } = useAuth();
 
   const [seats, setSeats] = useState([]);
   const [selected, setSelected] = useState([]);
   const [loadingSeats, setLoadingSeats] = useState(true);
-  const [booking, setBooking] = useState(false);
+  const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [confirmed, setConfirmed] = useState(null);
+
+  // The seats we are holding: { seat_ids: [...], expires_at: "2026-..." } or null
+  const [hold, setHold] = useState(null);
+  const [secondsLeft, setSecondsLeft] = useState(0);
 
   // ---------- 1. Load the seat map ----------
   async function loadSeats() {
@@ -43,8 +68,50 @@ export default function SeatPicker({ event }) {
     loadSeats();
   }, []);
 
-  // ---------- 2. Select / unselect a seat ----------
+  // ---------- 2. After a refresh, get back any seats we were already holding ----------
+  useEffect(() => {
+    if (!user) return;
+
+    async function restoreHold() {
+      try {
+        const { res, data } = await callApi("GET", `/api/holds/${event.id}`);
+        if (res.ok && data.seat_ids.length > 0) {
+          setHold(data);
+          setSelected(data.seat_ids);
+        }
+      } catch (err) {
+        // Not a problem: the user can still pick seats again
+      }
+    }
+
+    restoreHold();
+  }, [user, event.id]);
+
+  // ---------- 3. The countdown: update every second while we hold seats ----------
+  useEffect(() => {
+    if (!hold) return;
+
+    function tick() {
+      const msLeft = new Date(hold.expires_at).getTime() - Date.now();
+      const left = Math.max(0, Math.ceil(msLeft / 1000));
+      setSecondsLeft(left);
+
+      if (left === 0) {
+        setHold(null);
+        setSelected([]);
+        setError("Your 10 minutes ran out, so those seats were released. Please pick again.");
+        loadSeats();
+      }
+    }
+
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [hold]);
+
+  // ---------- 4. Select / unselect a seat (only before holding) ----------
   function toggleSeat(seat) {
+    if (hold) return;
     setError("");
 
     if (selected.includes(seat.id)) {
@@ -56,80 +123,85 @@ export default function SeatPicker({ event }) {
     }
   }
 
-  // ---------- 3. Book the selected seats ----------
-  async function handleBook() {
+  // Shared handling for "you're logged out" and "someone else got there first"
+  async function handleProblem(res, data, fallbackMessage) {
+    if (res.status === 401) {
+      logout();
+      setError("Your session has expired. Please log in again.");
+      return;
+    }
+
+    setError(data.error || fallbackMessage);
+
+    if (res.status === 409) {
+      setHold(null);
+      setSelected([]);
+      await loadSeats();
+    }
+  }
+
+  // ---------- 5. Hold the selected seats for 10 minutes ----------
+  async function handleHold() {
     setError("");
-    setBooking(true);
+    setWorking(true);
 
     try {
-      // Hold the seats first (the server only books seats you are holding)
-      const holdRes = await fetch(`${API_URL}/api/holds`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${getToken()}`,
-        },
-        body: JSON.stringify({ event_id: event.id, seat_ids: selected }),
-      });
-
-      if (!holdRes.ok) {
-        const holdData = await holdRes.json();
-
-        if (holdRes.status === 401) {
-          logout();
-          setError("Your session has expired. Please log in again.");
-          return;
-        }
-
-        setError(holdData.error || "Could not hold your seats. Please try again.");
-
-        if (holdRes.status === 409) {
-          setSelected([]);
-          await loadSeats();
-        }
-        return;
-      }
-
-      const res = await fetch(`${API_URL}/api/bookings`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${getToken()}`,
-        },
-        body: JSON.stringify({ event_id: event.id, seat_ids: selected }),
-      });
-
-      const data = await res.json();
-
-      if (res.status === 401) {
-        logout();
-        setError("Your session has expired. Please log in again.");
-        return;
-      }
-
-      if (res.status === 409) {
-        setError(data.error);
-        setSelected([]);
-        await loadSeats();
-        return;
-      }
+      const { res, data } = await callApi("POST", "/api/holds", { event_id: event.id, seat_ids: selected });
 
       if (!res.ok) {
-        setError(data.error || "Booking failed. Please try again.");
+        await handleProblem(res, data, "Could not hold your seats. Please try again.");
+        return;
+      }
+
+      setHold(data);
+    } catch (err) {
+      setError("Could not reach the server. Please try again.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  // ---------- 6. Let go of the held seats to choose different ones ----------
+  async function handleChangeSeats() {
+    setError("");
+    setWorking(true);
+
+    try {
+      await callApi("DELETE", "/api/holds", { event_id: event.id, seat_ids: hold.seat_ids });
+    } catch (err) {
+      // Even if this fails, the hold runs out by itself in a few minutes
+    } finally {
+      setHold(null);
+      setWorking(false);
+      loadSeats();
+    }
+  }
+
+  // ---------- 7. Confirm the booking ----------
+  async function handleConfirm() {
+    setError("");
+    setWorking(true);
+
+    try {
+      const { res, data } = await callApi("POST", "/api/bookings", { event_id: event.id, seat_ids: hold.seat_ids });
+
+      if (!res.ok) {
+        await handleProblem(res, data, "Booking failed. Please try again.");
         return;
       }
 
       setConfirmed(data);
+      setHold(null);
       setSelected([]);
       await loadSeats();
     } catch (err) {
       setError("Could not reach the server. Please try again.");
     } finally {
-      setBooking(false);
+      setWorking(false);
     }
   }
 
-  // ---------- 4. Prepare data for display ----------
+  // ---------- 8. Prepare data for display ----------
 
   // Find a tier by its id: tiersById[5] → { name: "Gold", price: 2999, color: "gold", ... }
   const tiersById = Object.fromEntries(event.tiers.map((tier) => [tier.id, tier]));
@@ -151,8 +223,10 @@ export default function SeatPicker({ event }) {
     .map((seat) => ({ ...seat, tier: tiersById[seat.tier_id] }));
 
   const total = selectedSeats.reduce((sum, seat) => sum + seat.tier.price, 0);
+  const seatWord = `${selectedSeats.length} seat${selectedSeats.length === 1 ? "" : "s"}`;
+  const runningOut = hold && secondsLeft <= 60;
 
-  // ---------- 5. What to show ----------
+  // ---------- 9. What to show ----------
   if (loadingSeats) {
     return (
       <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
@@ -180,7 +254,7 @@ export default function SeatPicker({ event }) {
           </li>
           <li className="flex items-center gap-2">
             <span aria-hidden="true" className="h-[18px] w-[18px] rounded-md bg-line" />
-            Taken
+            Taken or on hold
           </li>
         </ul>
 
@@ -204,22 +278,29 @@ export default function SeatPicker({ event }) {
 
                   {row.seats.map((seat, index) => {
                     const isSelected = selected.includes(seat.id);
+                    const heldByOthers = seat.is_held && !isSelected;
+                    const unavailable = seat.is_booked || heldByOthers;
                     const isAisle = index === Math.floor(row.seats.length / 2) - 1;
 
                     let colors = `${tierBorder} bg-white text-ink-soft hover:bg-ground`;
-                    if (seat.is_booked || seat.is_held) {
+                    if (unavailable) {
                       colors = "cursor-not-allowed border-line bg-line text-muted";
                     } else if (isSelected) {
                       colors = "border-brand bg-brand text-white";
                     }
 
+                    let status = "";
+                    if (seat.is_booked) status = ", taken";
+                    else if (heldByOthers) status = ", on hold";
+                    else if (isSelected) status = ", your pick";
+
                     return (
                       <button
                         key={seat.id}
                         type="button"
-                        disabled={seat.is_booked || seat.is_held}
+                        disabled={unavailable || Boolean(hold)}
                         onClick={() => toggleSeat(seat)}
-                        aria-label={`Row ${row.label} seat ${seat.seat_number}, ${tiersById[seat.tier_id].name}${seat.is_booked ? ", taken" : ""}${seat.is_held ? ", on hold" : ""}`}
+                        aria-label={`Row ${row.label} seat ${seat.seat_number}, ${tiersById[seat.tier_id].name}${status}`}
                         aria-pressed={isSelected}
                         className={`h-8 w-8 rounded-t-lg rounded-b-sm border-2 text-[11px] font-semibold sm:h-9 sm:w-9 sm:text-xs ${colors} ${isAisle ? "mr-4 sm:mr-6" : ""}`}
                       >
@@ -257,6 +338,24 @@ export default function SeatPicker({ event }) {
           </div>
         ) : (
           <div>
+            {hold && (
+              <div
+                role="timer"
+                aria-live="off"
+                className={`mb-5 flex items-center gap-3 rounded-2xl px-4 py-3 ${runningOut ? "bg-brand text-white" : "bg-brand/10 text-brand-dark"}`}
+              >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="shrink-0">
+                  <circle cx="12" cy="13" r="8" />
+                  <path d="M12 9v4l2 2M9 2h6" />
+                </svg>
+                <div className="flex-1">
+                  <p className="text-sm font-semibold">Seats held for you</p>
+                  <p className="text-xs opacity-80">Confirm before the timer ends</p>
+                </div>
+                <p className="font-display text-2xl font-bold tabular-nums">{formatCountdown(secondsLeft)}</p>
+              </div>
+            )}
+
             <h2 className="text-2xl font-bold">Your seats</h2>
 
             {selectedSeats.length === 0 ? (
@@ -287,9 +386,7 @@ export default function SeatPicker({ event }) {
             )}
 
             <div className="mt-5 flex items-baseline justify-between border-t border-dashed border-line pt-4">
-              <span className="font-semibold">
-                Total{selectedSeats.length > 0 ? ` · ${selectedSeats.length} seat${selectedSeats.length === 1 ? "" : "s"}` : ""}
-              </span>
+              <span className="font-semibold">Total{selectedSeats.length > 0 ? ` · ${seatWord}` : ""}</span>
               <span className="font-display text-3xl font-bold">{selectedSeats.length > 0 ? formatPrice(total) : "—"}</span>
             </div>
 
@@ -299,14 +396,30 @@ export default function SeatPicker({ event }) {
               </p>
             )}
 
-            {user ? (
-              <Button size="lg" onClick={handleBook} disabled={selected.length === 0 || booking} className="mt-6 w-full">
-                {booking ? "Booking…" : `Book ${selected.length} seat${selected.length === 1 ? "" : "s"}`}
-              </Button>
-            ) : (
+            {!user && (
               <Button href="/login" size="lg" className="mt-6 w-full">
                 Log in to book
               </Button>
+            )}
+
+            {user && !hold && (
+              <>
+                <Button size="lg" onClick={handleHold} disabled={selected.length === 0 || working} className="mt-6 w-full">
+                  {working ? "Holding…" : selected.length > 0 ? `Hold ${seatWord} for 10 min` : "Pick your seats"}
+                </Button>
+                <p className="mt-3 text-center text-xs text-muted">Nobody else can take them while you confirm.</p>
+              </>
+            )}
+
+            {user && hold && (
+              <>
+                <Button size="lg" onClick={handleConfirm} disabled={working} className="mt-6 w-full">
+                  {working ? "Confirming…" : `Confirm booking · ${formatPrice(total)}`}
+                </Button>
+                <Button variant="ghost" onClick={handleChangeSeats} disabled={working} className="mt-2 w-full">
+                  Change seats
+                </Button>
+              </>
             )}
           </div>
         )}
