@@ -1,6 +1,7 @@
 import express from "express";
 import pool from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
+import { getHolders, releaseSeats } from "../holds.js";
 
 const router = express.Router();
 
@@ -28,6 +29,19 @@ router.post("/", requireAuth, async (req, res) => {
     return res.status(400).json({ error: "The same seat is listed twice" });
   }
 
+  // 0. The user must be holding every one of these seats
+  try {
+    const holders = await getHolders(event_id, seat_ids);
+    const myId = String(req.user.userId);
+
+    if (!holders.every((holder) => holder === myId)) {
+      return res.status(409).json({ error: "Your hold on these seats has ended. Please pick your seats again." });
+    }
+  } catch (err) {
+    console.error(err);
+    return res.status(503).json({ error: "Could not check your seat hold. Please try again." });
+  }
+  
   const client = await pool.connect();
 
   try {
@@ -80,6 +94,11 @@ router.post("/", requireAuth, async (req, res) => {
     );
 
     await client.query("COMMIT");
+
+     // 5. The seats are booked now, so their holds are no longer needed
+    releaseSeats(event_id, seat_ids, req.user.userId).catch((err) => {
+      console.error("Could not release holds after booking:", err.message);
+    });
 
     const seatLabels = seatsResult.rows.map((seat) => seat.row_label + seat.seat_number);
     res.status(201).json({ ...booking, seats: seatLabels });

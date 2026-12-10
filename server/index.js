@@ -5,6 +5,8 @@ import authRouter from "./routes/auth.js";
 import bookingsRouter from "./routes/bookings.js";
 import cors from "cors";
 import adminRouter from "./routes/admin.js";
+import redis from "./redis.js";
+import holdsRouter from "./routes/holds.js";
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_URL }));
@@ -16,14 +18,16 @@ app.get("/", (req, res) => {
   res.send("Welcome to SeatSure!");
 });
 
-// Health check: is the server up, and can it reach the database?
+// Health check: is the server up, and can it reach the database and Redis?
 app.get("/health", async (req, res) => {
+  const redisStatus = redis.status === "ready" ? "connected" : "not connected";
+
   try {
     await pool.query("SELECT 1");
-    res.json({ status: "ok", database: "connected" });
+    res.json({ status: "ok", database: "connected", redis: redisStatus });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ status: "error", database: "not connected" });
+    res.status(500).json({ status: "error", database: "not connected", redis: redisStatus });
   }
 });
 
@@ -32,6 +36,7 @@ app.use("/api/events", eventsRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/bookings", bookingsRouter);
 app.use("/api/admin", adminRouter);
+app.use("/api/holds", holdsRouter);
 
 // Any request that didn't match a route above
 app.use((req, res) => {

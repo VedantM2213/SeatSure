@@ -1,6 +1,7 @@
 import express from "express";
 import pool from "../db.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { getHolders } from "../holds.js";
 
 const router = express.Router();
 
@@ -247,7 +248,21 @@ router.get("/:id/seats", async (req,res) => {
             [id]
         );
 
-        res.json(result.rows);
+        // Ask Redis which seats are on hold right now.
+        // If Redis is down, still show the map (just without holds).
+        let holders = [];
+        try {
+            holders = await getHolders(id, result.rows.map((seat) => seat.id));
+        } catch (err) {
+            console.error("Could not read holds:", err.message);
+        }
+
+        const seats = result.rows.map((seat, index) => ({
+            ...seat,
+            is_held: !seat.is_booked && Boolean(holders[index]),
+        }));
+
+        res.json(seats);
     }catch(err){
         console.error(err);
         res.status(500).json({error:"Something went wrong"});
