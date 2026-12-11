@@ -205,7 +205,11 @@ export default function TicketView({ bookingId }) {
             className="shrink-0"
           />
           <div className="text-sm leading-relaxed text-ink-soft">
-            {cancelled ? "This ticket was cancelled." : "Show this at the entrance. Turn your screen brightness up."}
+            {cancelled
+              ? "This ticket was cancelled."
+              : booking.checked_in_at
+                ? `Checked in at ${new Date(booking.checked_in_at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}. Enjoy the show!`
+                : "Show this at the entrance. Turn your screen brightness up."}
             <p className="mt-2 font-display text-base font-bold text-ink">{reference}</p>
           </div>
         </div>

@@ -7,6 +7,7 @@ import { getToken } from "@/lib/auth";
 import { formatDate, formatPrice } from "@/lib/format";
 import { useAuth } from "@/context/AuthContext";
 import CreateEventForm from "@/components/admin/CreateEventForm";
+import Button from "@/components/Button";
 
 
 
@@ -110,8 +111,13 @@ export default function AdminPage() {
 
   return (
     <main className="mx-auto max-w-5xl px-6 py-12">
-      <h1 className="text-4xl font-bold">Admin</h1>
-      <p className="mt-2 text-stone-600">Create events and track sales.</p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-4xl font-bold">Admin</h1>
+          <p className="mt-2 text-stone-600">Create events and track sales.</p>
+        </div>
+        <Button href="/admin/scan" variant="dark">Open gate scanner</Button>
+      </div>
 
       {/* Summary numbers */}
       <div className="mt-8 grid gap-4 sm:grid-cols-3">
