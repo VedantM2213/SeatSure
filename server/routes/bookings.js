@@ -2,6 +2,7 @@ import express from "express";
 import pool from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
 import { getHolders, releaseSeats } from "../holds.js";
+import { notifySeatsChanged } from "../realtime.js";
 
 const router = express.Router();
 
@@ -99,6 +100,9 @@ router.post("/", requireAuth, async (req, res) => {
     releaseSeats(event_id, seat_ids, req.user.userId).catch((err) => {
       console.error("Could not release holds after booking:", err.message);
     });
+    
+    // Everyone watching this event: these seats are booked now
+    notifySeatsChanged(event_id);
 
     const seatLabels = seatsResult.rows.map((seat) => seat.row_label + seat.seat_number);
     res.status(201).json({ ...booking, seats: seatLabels });
@@ -188,6 +192,9 @@ router.patch("/:id/cancel", requireAuth, async (req, res) => {
     );
 
     await client.query("COMMIT");
+
+    // Everyone watching this event: these seats are free again
+    notifySeatsChanged(booking.event_id);
 
     const freedSeats = freedResult.rows.map((seat) => seat.row_label + seat.seat_number);
     res.json({ message: "Booking cancelled", freed_seats: freedSeats });

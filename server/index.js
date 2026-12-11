@@ -1,4 +1,5 @@
 import express from "express";
+import { createServer } from "node:http";
 import pool from "./db.js";
 import eventsRouter from "./routes/events.js";
 import authRouter from "./routes/auth.js";
@@ -7,6 +8,7 @@ import cors from "cors";
 import adminRouter from "./routes/admin.js";
 import redis from "./redis.js";
 import holdsRouter from "./routes/holds.js";
+import { startRealtime } from "./realtime.js";
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_URL }));
@@ -43,6 +45,10 @@ app.use((req, res) => {
   res.status(404).json({ error: "Route not found" });
 });
 
-app.listen(PORT, () => {
+// Express and Socket.IO share one HTTP server (one port)
+const httpServer = createServer(app);
+startRealtime(httpServer);
+
+httpServer.listen(PORT, () => {
   console.log(`Server is running on http://localhost:${PORT}`);
 });

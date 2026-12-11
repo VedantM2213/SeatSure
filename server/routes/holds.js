@@ -1,7 +1,8 @@
 import express from "express";
 import pool from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
-import { getHolders, holdExpiresAt, holdSeats, releaseSeats } from "../holds.js";
+import { HOLD_SECONDS, getHolders, holdExpiresAt, holdSeats, releaseSeats } from "../holds.js";
+import { notifySeatsChanged } from "../realtime.js";
 
 const router = express.Router();
 
@@ -57,6 +58,12 @@ router.post("/", requireAuth, async (req, res) => {
 
     const expiresAt = await holdExpiresAt(event_id, seat_ids);
 
+    // Everyone else watching this event: these seats are now on hold
+    notifySeatsChanged(event_id);
+
+    // Redis deletes the hold by itself, but doesn't tell us, so remind everyone when it ends
+    setTimeout(() => notifySeatsChanged(event_id), HOLD_SECONDS * 1000 + 1000);
+
     res.status(201).json({ event_id, seat_ids, expires_at: expiresAt.toISOString() });
   } catch (err) {
     console.error(err);
@@ -73,6 +80,11 @@ router.delete("/", requireAuth, async (req, res) => {
 
   try {
     const released = await releaseSeats(req.body.event_id, req.body.seat_ids, req.user.userId);
+
+    if (released > 0) {
+      notifySeatsChanged(req.body.event_id);
+    }
+
     res.json({ released });
   } catch (err) {
     console.error(err);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { io } from "socket.io-client";
 import Button from "@/components/Button";
 import { API_URL } from "@/lib/api";
 import { getToken } from "@/lib/auth";
@@ -50,6 +51,9 @@ export default function SeatPicker({ event }) {
   // The seats we are holding: { seat_ids: [...], expires_at: "2026-..." } or null
   const [hold, setHold] = useState(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  
+  // Are we connected for live updates?
+  const [live, setLive] = useState(false);
 
   // ---------- 1. Load the seat map ----------
   async function loadSeats() {
@@ -67,6 +71,30 @@ export default function SeatPicker({ event }) {
   useEffect(() => {
     loadSeats();
   }, []);
+
+    // ---------- Live updates: reload the map whenever anyone changes a seat ----------
+  useEffect(() => {
+    const socket = io(API_URL);
+
+    socket.on("connect", () => {
+      setLive(true);
+      socket.emit("join-event", event.id);
+      loadSeats(); // catch up on anything we missed while we were disconnected
+    });
+
+    socket.on("disconnect", () => {
+      setLive(false);
+    });
+
+    socket.on("seats-changed", () => {
+      loadSeats();
+    });
+
+    return () => {
+      socket.emit("leave-event", event.id);
+      socket.disconnect();
+    };
+  }, [event.id]);
 
   // ---------- 2. After a refresh, get back any seats we were already holding ----------
   useEffect(() => {
@@ -240,6 +268,11 @@ export default function SeatPicker({ event }) {
     <div className="grid items-start gap-8 lg:grid-cols-[1fr_360px]">
       {/* Seat map */}
       <section aria-label="Seat map" className="min-w-0 rounded-3xl border border-line bg-white p-5 sm:p-8">
+        {/* Live indicator */}
+        <p className={`mb-5 flex items-center justify-center gap-2 text-xs font-semibold ${live ? "text-success" : "text-muted"}`}>
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${live ? "animate-pulse bg-success" : "bg-line"}`} />
+          {live ? "Live: seats update as others book" : "Connecting to live updates…"}
+        </p>
         {/* Legend */}
         <ul className="flex flex-wrap justify-center gap-x-6 gap-y-3 text-sm text-ink-soft">
           {event.tiers.map((tier) => (
