@@ -3,32 +3,18 @@ import pool from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
 import { getHolders, releaseSeats } from "../holds.js";
 import { notifySeatsChanged } from "../realtime.js";
+import { bookSeats, checkSeatRequest, priceOfSeats } from "../bookSeats.js";
 
 const router = express.Router();
 
-// POST /api/bookings : book seats (logged-in users only)
+// POST /api/bookings : book FREE seats (paid seats go through /api/payments)
 router.post("/", requireAuth, async (req, res) => {
+  const problem = checkSeatRequest(req.body);
+  if (problem) {
+    return res.status(400).json({ error: problem });
+  }
+
   const { event_id, seat_ids } = req.body;
-
-  if (!Number.isInteger(event_id)) {
-    return res.status(400).json({ error: "event_id must be a number" });
-  }
-
-  if (!Array.isArray(seat_ids) || seat_ids.length === 0) {
-    return res.status(400).json({ error: "seat_ids must be a list with at least one seat" });
-  }
-
-  if (seat_ids.length > 6) {
-    return res.status(400).json({ error: "You can book at most 6 seats at a time" });
-  }
-
-  if (!seat_ids.every((id) => Number.isInteger(id))) {
-    return res.status(400).json({ error: "Every seat id must be a number" });
-  }
-
-  if (new Set(seat_ids).size !== seat_ids.length) {
-    return res.status(400).json({ error: "The same seat is listed twice" });
-  }
 
   // 0. The user must be holding every one of these seats
   try {
@@ -42,70 +28,36 @@ router.post("/", requireAuth, async (req, res) => {
     console.error(err);
     return res.status(503).json({ error: "Could not check your seat hold. Please try again." });
   }
-  
+
   const client = await pool.connect();
 
   try {
+    // Seats that cost money must be paid for first
+    const price = await priceOfSeats(client, event_id, seat_ids);
+    if (price.total > 0) {
+      return res.status(402).json({ error: "These seats need to be paid for." });
+    }
+
     await client.query("BEGIN");
 
-    // 1. Find the seats and check they are free
-    const seatsResult = await client.query(
-      `SELECT id, row_label, seat_number, booking_id
-       FROM seats
-       WHERE id = ANY($1) AND event_id = $2
-       ORDER BY id
-       FOR UPDATE`,
-      [seat_ids, event_id]
-    );
+    const result = await bookSeats(client, { userId: req.user.userId, eventId: event_id, seatIds: seat_ids });
 
-    if (seatsResult.rows.length !== seat_ids.length) {
+    if (result.error) {
       await client.query("ROLLBACK");
-      return res.status(400).json({ error: "Some seats do not exist for this event" });
+      return res.status(result.status).json({ error: result.error });
     }
-
-    const takenSeats = seatsResult.rows.filter((seat) => seat.booking_id !== null);
-
-    if (takenSeats.length > 0) {
-      await client.query("ROLLBACK");
-      const takenLabels = takenSeats.map((seat) => seat.row_label + seat.seat_number).join(", ");
-      return res.status(409).json({ error: `Sorry, these seats were just booked: ${takenLabels}` });
-    }
-
-    // 2. Work out the total: add up each seat's own tier price
-    const priceResult = await client.query(
-      `SELECT COALESCE(SUM(t.price), 0)::int AS total
-       FROM seats s
-       JOIN ticket_tiers t ON t.id = s.tier_id
-       WHERE s.id = ANY($1)`,
-      [seat_ids]
-    );
-    const total = priceResult.rows[0].total;
-
-    // 3. Create the booking
-    const bookingResult = await client.query(
-      "INSERT INTO bookings (user_id, event_id, total_amount) VALUES ($1, $2, $3) RETURNING *",
-      [req.user.userId, event_id, total]
-    );
-    const booking = bookingResult.rows[0];
-
-    // 4. Mark the seats as booked
-    await client.query(
-      "UPDATE seats SET booking_id = $1 WHERE id = ANY($2)",
-      [booking.id, seat_ids]
-    );
 
     await client.query("COMMIT");
 
-     // 5. The seats are booked now, so their holds are no longer needed
+    // The seats are booked now, so their holds are no longer needed
     releaseSeats(event_id, seat_ids, req.user.userId).catch((err) => {
       console.error("Could not release holds after booking:", err.message);
     });
-    
+
     // Everyone watching this event: these seats are booked now
     notifySeatsChanged(event_id);
 
-    const seatLabels = seatsResult.rows.map((seat) => seat.row_label + seat.seat_number);
-    res.status(201).json({ ...booking, seats: seatLabels });
+    res.status(201).json({ ...result.booking, seats: result.seatLabels });
   } catch (err) {
     await client.query("ROLLBACK");
     console.error(err);
