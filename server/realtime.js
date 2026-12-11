@@ -16,6 +16,11 @@ export function startRealtime(httpServer) {
       }
     });
 
+    // The admin dashboard is open: it wants to hear about new sales
+    socket.on("join-admin", () => {
+      socket.join("admin");
+    });
+    
     // The browser left the seat page
     socket.on("leave-event", (eventId) => {
       if (Number.isInteger(eventId)) {
@@ -29,5 +34,14 @@ export function startRealtime(httpServer) {
 export function notifySeatsChanged(eventId) {
   if (io) {
     io.to(`event:${eventId}`).emit("seats-changed", { event_id: eventId });
+  }
+}
+
+
+// Tell open admin dashboards that a booking was made or cancelled.
+// The message has no details: the dashboard reloads the numbers through the logged-in API.
+export function notifySalesChanged() {
+  if (io) {
+    io.to("admin").emit("sales-changed");
   }
 }

@@ -2,10 +2,10 @@ import express from "express";
 import pool from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
 import { getHolders, releaseSeats } from "../holds.js";
-import { notifySeatsChanged } from "../realtime.js";
 import { bookSeats, checkSeatRequest, priceOfSeats } from "../bookSeats.js";
 import { getRazorpay, isGenuinePayment } from "../payments.js";
 import { sendTicketEmail } from "../email.js";
+import { notifySalesChanged, notifySeatsChanged } from "../realtime.js";
 
 const router = express.Router();
 
@@ -138,6 +138,7 @@ router.post("/verify", requireAuth, async (req, res) => {
 
       releaseSeats(payment.event_id, payment.seat_ids, req.user.userId).catch(() => {});
       notifySeatsChanged(payment.event_id);
+      notifySalesChanged();
 
       return res.status(409).json({
         error: refunded

@@ -2,10 +2,10 @@ import express from "express";
 import pool from "../db.js";
 import { requireAuth } from "../middleware/auth.js";
 import { getHolders, releaseSeats } from "../holds.js";
-import { notifySeatsChanged } from "../realtime.js";
 import { bookSeats, checkSeatRequest, priceOfSeats } from "../bookSeats.js";
 import { getRazorpay } from "../payments.js";
 import { sendCancellationEmail, sendTicketEmail } from "../email.js";
+import { notifySalesChanged, notifySeatsChanged } from "../realtime.js";
 
 const router = express.Router();
 
@@ -58,6 +58,7 @@ router.post("/", requireAuth, async (req, res) => {
 
     // Everyone watching this event: these seats are booked now
     notifySeatsChanged(event_id);
+    notifySalesChanged();
 
     // Email the ticket in the background
     sendTicketEmail(result.booking.id, result.seatLabels).catch((err) => {
@@ -231,6 +232,7 @@ router.patch("/:id/cancel", requireAuth, async (req, res) => {
 
     // Everyone watching this event: these seats are free again
     notifySeatsChanged(booking.event_id);
+    notifySalesChanged();
 
     const freedSeats = freedResult.rows.map((seat) => seat.row_label + seat.seat_number);
     
