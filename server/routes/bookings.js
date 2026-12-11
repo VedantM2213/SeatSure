@@ -72,7 +72,7 @@ router.get("/my", requireAuth, async (req, res) => {
   try {
     const result = await pool.query(
       `SELECT b.id, b.status, b.total_amount, b.created_at,
-              e.id AS event_id, e.title, e.venue, e.event_date,
+              e.id AS event_id, e.title, e.venue, e.event_date, e.start_time,
               COALESCE(
                 array_agg(s.row_label || s.seat_number ORDER BY s.id) FILTER (WHERE s.id IS NOT NULL),
                 '{}'
@@ -93,7 +93,54 @@ router.get("/my", requireAuth, async (req, res) => {
   }
 });
 
-// PATCH /api/bookings/:id/cancel : cancel your own booking and free its seats
+// GET /api/bookings/:id : one of MY bookings, with everything the ticket needs
+router.get("/:id", requireAuth, async (req, res) => {
+  const id = Number(req.params.id);
+
+  if (!Number.isInteger(id)) {
+    return res.status(400).json({ error: "Booking id must be a number" });
+  }
+
+  try {
+    const bookingResult = await pool.query(
+      `SELECT b.id, b.status, b.total_amount, b.created_at, b.ticket_code,
+              e.id AS event_id, e.title, e.venue, e.event_date, e.start_time
+       FROM bookings b
+       JOIN events e ON e.id = b.event_id
+       WHERE b.id = $1 AND b.user_id = $2`,
+      [id, req.user.userId]
+    );
+
+    // Not found, or it belongs to someone else: same answer either way
+    if (bookingResult.rows.length === 0) {
+      return res.status(404).json({ error: "Booking not found" });
+    }
+
+    const seatsResult = await pool.query(
+      `SELECT s.row_label, s.seat_number, t.name AS tier, t.color
+       FROM seats s
+       JOIN ticket_tiers t ON t.id = s.tier_id
+       WHERE s.booking_id = $1
+       ORDER BY s.row_label, s.seat_number`,
+      [id]
+    );
+
+    const paymentResult = await pool.query(
+      "SELECT razorpay_payment_id, status FROM payments WHERE booking_id = $1",
+      [id]
+    );
+
+    res.json({
+      ...bookingResult.rows[0],
+      seats: seatsResult.rows,
+      payment: paymentResult.rows[0] ?? null,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Something went wrong" });
+  }
+});
+
 // PATCH /api/bookings/:id/cancel : cancel your own booking and free its seats
 router.patch("/:id/cancel", requireAuth, async (req, res) => {
   const id = Number(req.params.id);
