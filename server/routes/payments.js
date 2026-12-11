@@ -5,6 +5,7 @@ import { getHolders, releaseSeats } from "../holds.js";
 import { notifySeatsChanged } from "../realtime.js";
 import { bookSeats, checkSeatRequest, priceOfSeats } from "../bookSeats.js";
 import { getRazorpay, isGenuinePayment } from "../payments.js";
+import { sendTicketEmail } from "../email.js";
 
 const router = express.Router();
 
@@ -157,6 +158,11 @@ router.post("/verify", requireAuth, async (req, res) => {
       console.error("Could not release holds after payment:", err.message);
     });
     notifySeatsChanged(payment.event_id);
+
+    // Email the ticket in the background: the user doesn't wait for it, and a failure can't undo the booking
+    sendTicketEmail(result.booking.id, result.seatLabels).catch((err) => {
+      console.error("Could not send ticket email:", err.message);
+    });
 
     res.status(201).json({ ...result.booking, seats: result.seatLabels });
   } catch (err) {
