@@ -112,7 +112,7 @@ router.get("/:id", requireAuth, async (req, res) => {
 
   try {
     const bookingResult = await pool.query(
-      `SELECT b.id, b.status, b.total_amount, b.created_at, b.ticket_code,
+      `SELECT b.id, b.status, b.total_amount, b.created_at, b.ticket_code, b.checked_in_at,
               e.id AS event_id, e.title, e.venue, e.event_date, e.start_time
        FROM bookings b
        JOIN events e ON e.id = b.event_id
@@ -182,6 +182,12 @@ router.patch("/:id/cancel", requireAuth, async (req, res) => {
     if (booking.status === "cancelled") {
       await client.query("ROLLBACK");
       return res.status(400).json({ error: "This booking is already cancelled" });
+    }
+    
+    // Already scanned in at the gate: too late to cancel
+    if (booking.checked_in_at) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "This ticket was already used at the entrance, so it can't be cancelled" });
     }
 
     // CHANGE 2: past events can't be cancelled

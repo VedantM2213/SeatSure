@@ -10,6 +10,7 @@ import redis from "./redis.js";
 import holdsRouter from "./routes/holds.js";
 import { startRealtime } from "./realtime.js";
 import paymentsRouter from "./routes/payments.js";
+import checkinRouter from "./routes/checkin.js";
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_URL }));
@@ -17,6 +18,8 @@ const PORT = process.env.PORT || 4000;
 
 app.use(express.json());
 app.use("/api/payments", paymentsRouter);
+app.use("/api/holds", holdsRouter);
+app.use("/api/checkin", checkinRouter);
 
 app.get("/", (req, res) => {
   res.send("Welcome to SeatSure!");
