@@ -5,6 +5,7 @@ import { getHolders, releaseSeats } from "../holds.js";
 import { notifySeatsChanged } from "../realtime.js";
 import { bookSeats, checkSeatRequest, priceOfSeats } from "../bookSeats.js";
 import { getRazorpay } from "../payments.js";
+import { sendCancellationEmail, sendTicketEmail } from "../email.js";
 
 const router = express.Router();
 
@@ -57,6 +58,11 @@ router.post("/", requireAuth, async (req, res) => {
 
     // Everyone watching this event: these seats are booked now
     notifySeatsChanged(event_id);
+
+    // Email the ticket in the background
+    sendTicketEmail(result.booking.id, result.seatLabels).catch((err) => {
+      console.error("Could not send ticket email:", err.message);
+    });
 
     res.status(201).json({ ...result.booking, seats: result.seatLabels });
   } catch (err) {
@@ -221,6 +227,12 @@ router.patch("/:id/cancel", requireAuth, async (req, res) => {
     notifySeatsChanged(booking.event_id);
 
     const freedSeats = freedResult.rows.map((seat) => seat.row_label + seat.seat_number);
+    
+    // Email the cancellation (and refund) in the background
+    sendCancellationEmail(id, freedSeats, refundedAmount).catch((err) => {
+      console.error("Could not send cancellation email:", err.message);
+    });
+    
     res.json({ message: "Booking cancelled", freed_seats: freedSeats, refunded_amount: refundedAmount });
   } catch (err) {
     await client.query("ROLLBACK");
