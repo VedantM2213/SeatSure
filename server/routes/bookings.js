@@ -4,6 +4,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { getHolders, releaseSeats } from "../holds.js";
 import { notifySeatsChanged } from "../realtime.js";
 import { bookSeats, checkSeatRequest, priceOfSeats } from "../bookSeats.js";
+import { getRazorpay } from "../payments.js";
 
 const router = express.Router();
 
@@ -76,12 +77,14 @@ router.get("/my", requireAuth, async (req, res) => {
               COALESCE(
                 array_agg(s.row_label || s.seat_number ORDER BY s.id) FILTER (WHERE s.id IS NOT NULL),
                 '{}'
-              ) AS seats
+              ) AS seats,
+              p.status AS payment_status
        FROM bookings b
        JOIN events e ON e.id = b.event_id
        LEFT JOIN seats s ON s.booking_id = b.id
+       LEFT JOIN payments p ON p.booking_id = b.id
        WHERE b.user_id = $1
-       GROUP BY b.id, e.id
+       GROUP BY b.id, e.id, p.status
        ORDER BY b.created_at DESC`,
       [req.user.userId]
     );
@@ -190,13 +193,35 @@ router.patch("/:id/cancel", requireAuth, async (req, res) => {
       [id]
     );
 
+    // Was this booking paid for? Then give the money back before we finish cancelling.
+    const paymentResult = await client.query(
+      "SELECT * FROM payments WHERE booking_id = $1 AND status = 'paid' FOR UPDATE",
+      [id]
+    );
+    const payment = paymentResult.rows[0];
+    let refundedAmount = 0;
+
+    if (payment) {
+      try {
+        await getRazorpay().payments.refund(payment.razorpay_payment_id, { amount: payment.amount * 100 });
+      } catch (refundErr) {
+        // No refund means no cancellation: undo everything so the user keeps their seats
+        await client.query("ROLLBACK");
+        console.error("Refund failed for booking", id, refundErr);
+        return res.status(502).json({ error: "We couldn't process your refund right now, so your booking is still active. Please try again." });
+      }
+
+      await client.query("UPDATE payments SET status = 'refunded' WHERE id = $1", [payment.id]);
+      refundedAmount = payment.amount;
+    }
+
     await client.query("COMMIT");
 
     // Everyone watching this event: these seats are free again
     notifySeatsChanged(booking.event_id);
 
     const freedSeats = freedResult.rows.map((seat) => seat.row_label + seat.seat_number);
-    res.json({ message: "Booking cancelled", freed_seats: freedSeats });
+    res.json({ message: "Booking cancelled", freed_seats: freedSeats, refunded_amount: refundedAmount });
   } catch (err) {
     await client.query("ROLLBACK");
     console.error(err);
