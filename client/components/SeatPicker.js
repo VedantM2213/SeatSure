@@ -31,6 +31,21 @@ async function callApi(method, path, body) {
   return { res, data };
 }
 
+// Loads Razorpay's checkout script once. Resolves to true if it's ready.
+function loadRazorpay() {
+  return new Promise((resolve) => {
+    if (window.Razorpay) {
+      resolve(true);
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 // 342 seconds → "05:42"
 function formatCountdown(totalSeconds) {
   const minutes = Math.floor(totalSeconds / 60);
@@ -229,6 +244,84 @@ export default function SeatPicker({ event }) {
     }
   }
 
+  // ---------- 7b. Pay with Razorpay, then book ----------
+  async function handlePay() {
+    setError("");
+    setWorking(true);
+
+    try {
+      // 1. Load Razorpay's payment window
+      const ready = await loadRazorpay();
+      if (!ready) {
+        setError("Could not load the payment window. Check your connection and try again.");
+        setWorking(false);
+        return;
+      }
+
+      // 2. Ask our server to create an order (the server decides the price)
+      const { res, data: order } = await callApi("POST", "/api/payments/order", {
+        event_id: event.id,
+        seat_ids: hold.seat_ids,
+      });
+
+      if (!res.ok) {
+        await handleProblem(res, order, "Could not start the payment. Please try again.");
+        setWorking(false);
+        return;
+      }
+
+      // 3. Open Razorpay's window
+      const checkout = new window.Razorpay({
+        key: order.key_id,
+        order_id: order.order_id,
+        amount: order.amount,
+        currency: order.currency,
+        name: "SeatSure",
+        description: event.title,
+        prefill: { name: user.name, email: user.email },
+        theme: { color: "#D13F22" },
+
+        // 4. Razorpay says it worked: ask our server to check, then book
+        handler: async (response) => {
+          try {
+            const { res: verifyRes, data } = await callApi("POST", "/api/payments/verify", response);
+
+            if (!verifyRes.ok) {
+              await handleProblem(verifyRes, data, "We couldn't confirm your payment. If you were charged, it will be refunded.");
+              return;
+            }
+
+            setConfirmed(data);
+            setHold(null);
+            setSelected([]);
+            await loadSeats();
+          } catch (err) {
+            setError("We couldn't reach the server to confirm your payment. Please check My tickets.");
+          } finally {
+            setWorking(false);
+          }
+        },
+
+        // The user closed the window without paying
+        modal: {
+          ondismiss: () => {
+            setWorking(false);
+            setError("Payment cancelled. Your seats are still held until the timer ends.");
+          },
+        },
+      });
+
+      checkout.on("payment.failed", (response) => {
+        setError(`Payment failed: ${response.error.description}. You can try again.`);
+      });
+
+      checkout.open();
+    } catch (err) {
+      setError("Could not reach the server. Please try again.");
+      setWorking(false);
+    }
+  }
+
   // ---------- 8. Prepare data for display ----------
 
   // Find a tier by its id: tiersById[5] → { name: "Gold", price: 2999, color: "gold", ... }
@@ -360,7 +453,8 @@ export default function SeatPicker({ event }) {
               Seats <span className="font-semibold text-ink">{confirmed.seats.join(", ")}</span>
             </p>
             <p className="text-ink-soft">
-              Paid <span className="font-semibold text-ink">{formatPrice(confirmed.total_amount)}</span>
+              {confirmed.total_amount > 0 ? "Paid" : "Total"}{" "}
+              <span className="font-semibold text-ink">{formatPrice(confirmed.total_amount)}</span>
             </p>
             <Button href="/my-bookings" size="lg" className="mt-6 w-full">
               View my tickets
@@ -446,9 +540,15 @@ export default function SeatPicker({ event }) {
 
             {user && hold && (
               <>
-                <Button size="lg" onClick={handleConfirm} disabled={working} className="mt-6 w-full">
-                  {working ? "Confirming…" : `Confirm booking · ${formatPrice(total)}`}
-                </Button>
+                {total > 0 ? (
+                  <Button size="lg" onClick={handlePay} disabled={working} className="mt-6 w-full">
+                    {working ? "Waiting for payment…" : `Pay ${formatPrice(total)}`}
+                  </Button>
+                ) : (
+                  <Button size="lg" onClick={handleConfirm} disabled={working} className="mt-6 w-full">
+                    {working ? "Confirming…" : "Confirm free booking"}
+                  </Button>
+                )}
                 <Button variant="ghost" onClick={handleChangeSeats} disabled={working} className="mt-2 w-full">
                   Change seats
                 </Button>
