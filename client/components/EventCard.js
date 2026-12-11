@@ -10,9 +10,20 @@ const posterStyles = [
   "bg-success text-white",
 ];
 
+// "Sold out", "Only 3 left" or "26 seats left", with a matching colour
+function stockInfo(seatsLeft, percentSold) {
+  if (seatsLeft === 0) return { label: "Sold out", text: "text-ink", bar: "bg-ink" };
+  if (percentSold >= 80) return { label: `Only ${seatsLeft} left`, text: "text-brand", bar: "bg-brand" };
+  return { label: `${seatsLeft} seats left`, text: "text-success", bar: "bg-success" };
+}
+
 export default function EventCard({ event, index }) {
   const { month, day } = dateParts(event.event_date);
   const posterStyle = posterStyles[index % posterStyles.length];
+
+  const percentSold =
+  event.total_seats > 0 ? Math.round(((event.total_seats - event.seats_left) / event.total_seats) * 100) : 0;
+  const stock = stockInfo(event.seats_left, percentSold);
 
   return (
     <article className="flex flex-col overflow-hidden rounded-3xl border border-line bg-white transition hover:-translate-y-1 hover:shadow-xl hover:shadow-ink/5">
@@ -34,6 +45,19 @@ export default function EventCard({ event, index }) {
         <p className="text-sm text-muted">
           {event.venue} · {formatDate(event.event_date)}
         </p>
+        
+        {/* How full it is (only when the API sent seat counts) */}
+        {event.total_seats > 0 && (
+          <div className="mt-3">
+            <div className="flex justify-between text-xs font-semibold">
+              <span className={stock.text}>{stock.label}</span>
+              <span className="text-muted">{percentSold}% sold</span>
+            </div>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-ground">
+              <div className={`h-full rounded-full ${stock.bar}`} style={{ width: `${percentSold}%` }} />
+            </div>
+          </div>
+        )}
 
         <div className="mt-auto flex items-center justify-between pt-4">
           <p className="text-lg font-bold">{formatPrice(event.price)}</p>

@@ -47,31 +47,121 @@ function checkTiers(tiers) {
 
   return { tiers: tiers.map((tier) => ({ ...tier, name: tier.name.trim() })) };
 }
+// Today's date in India, like "2026-12-11" (the server itself may run on UTC)
+function indiaToday() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+}
 
-// GET /api/events : get all events, or search with ?q=jazz
+// "2026-12-11" + 3 days → "2026-12-14"
+function addDays(dateString, days) {
+  const date = new Date(dateString + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+// The date range for each "when" filter: [from, to] (to = null means no end)
+function dateRange(when) {
+  const today = indiaToday();
+
+  if (when === "today") return [today, today];
+  if (when === "month") return [today, addDays(today, 30)];
+  if (when === "weekend") {
+    const weekday = new Date(today + "T00:00:00Z").getUTCDay(); // 0 = Sunday, 1 = Monday ... 6 = Saturday
+    if (weekday === 0) return [today, today]; // it's Sunday: only today is left
+    const saturday = addDays(today, 6 - weekday);
+    return [saturday, addDays(saturday, 1)];
+  }
+  if (when === "upcoming") return [today, null];
+  return null; // no date filter
+}
+
+// The allowed ways to sort (ORDER BY can't use $1, so we only ever pick from this list)
+const SORTS = {
+  date: "event_date, start_time",
+  price: "price, event_date",
+  popular: "(total_seats - seats_left)::float / GREATEST(total_seats, 1) DESC, event_date",
+};
+
+const WHENS = ["upcoming", "today", "weekend", "month"];
+
+// GET /api/events : all events, or filtered:
+//   ?q=jazz  &category=music  &when=weekend  &max_price=1000  &sort=price  &limit=12
 router.get("/", async (req, res) => {
   const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const { category, when, sort = "date" } = req.query;
+  const maxPrice = req.query.max_price === undefined ? null : Number(req.query.max_price);
+  const limit = req.query.limit === undefined ? 100 : Number(req.query.limit);
 
+  // 1. Check every filter before touching the database
   if (q.length > 100) {
     return res.status(400).json({ error: "Search text is too long" });
   }
+  if (category !== undefined && !CATEGORIES.includes(category)) {
+    return res.status(400).json({ error: `Category must be one of: ${CATEGORIES.join(", ")}` });
+  }
+  if (when !== undefined && !WHENS.includes(when)) {
+    return res.status(400).json({ error: `When must be one of: ${WHENS.join(", ")}` });
+  }
+  if (maxPrice !== null && (!Number.isInteger(maxPrice) || maxPrice < 0)) {
+    return res.status(400).json({ error: "max_price must be a whole number" });
+  }
+  if (!Object.hasOwn(SORTS, sort)) {
+    return res.status(400).json({ error: `Sort must be one of: ${Object.keys(SORTS).join(", ")}` });
+  }
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    return res.status(400).json({ error: "limit must be a whole number from 1 to 100" });
+  }
+
+  // 2. Build the WHERE part one filter at a time.
+  //    The values go in `params`; the SQL only ever contains $1, $2, ... placeholders.
+  const conditions = [];
+  const params = [];
+
+  if (q) {
+    // Escape \ % _ so they're searched as normal characters
+    params.push("%" + q.replace(/[\\%_]/g, "\\$&") + "%");
+    conditions.push(`(title ILIKE $${params.length} OR venue ILIKE $${params.length})`);
+  }
+
+  if (category) {
+    params.push(category);
+    conditions.push(`category = $${params.length}`);
+  }
+
+  const range = dateRange(when);
+  if (range) {
+    params.push(range[0]);
+    conditions.push(`event_date >= $${params.length}`);
+    if (range[1]) {
+      params.push(range[1]);
+      conditions.push(`event_date <= $${params.length}`);
+    }
+  }
+
+  if (maxPrice !== null) {
+    params.push(maxPrice);
+    conditions.push(`price <= $${params.length}`);
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  params.push(limit);
 
   try {
-    let result;
-
-    if (q) {
-      // Escape \ % _ so they're searched as normal characters
-      const pattern = "%" + q.replace(/[\\%_]/g, "\\$&") + "%";
-
-      result = await pool.query(
-        `SELECT * FROM events
-         WHERE title ILIKE $1 OR venue ILIKE $1
-         ORDER BY event_date`,
-        [pattern]
-      );
-    } else {
-      result = await pool.query("SELECT * FROM events ORDER BY event_date");
-    }
+    // The inner query adds seat counts to every event; the outer one filters, sorts and limits
+    const result = await pool.query(
+      `SELECT * FROM (
+         SELECT e.*,
+                COUNT(s.id)::int AS total_seats,
+                COUNT(s.id) FILTER (WHERE s.booking_id IS NULL)::int AS seats_left
+         FROM events e
+         LEFT JOIN seats s ON s.event_id = e.id
+         GROUP BY e.id
+       ) AS events_with_seats
+       ${where}
+       ORDER BY ${SORTS[sort]}
+       LIMIT $${params.length}`,
+      params
+    );
 
     res.json(result.rows);
   } catch (err) {
