@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { io } from "socket.io-client";
 import Button from "@/components/Button";
 import { API_URL } from "@/lib/api";
@@ -55,13 +56,13 @@ function formatCountdown(totalSeconds) {
 
 export default function SeatPicker({ event }) {
   const { user, logout } = useAuth();
+  const router = useRouter();
 
   const [seats, setSeats] = useState([]);
   const [selected, setSelected] = useState([]);
   const [loadingSeats, setLoadingSeats] = useState(true);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
-  const [confirmed, setConfirmed] = useState(null);
 
   // The seats we are holding: { seat_ids: [...], expires_at: "2026-..." } or null
   const [hold, setHold] = useState(null);
@@ -233,10 +234,8 @@ export default function SeatPicker({ event }) {
         return;
       }
 
-      setConfirmed(data);
-      setHold(null);
-      setSelected([]);
-      await loadSeats();
+      // Booked: go to the ticket page
+      router.push(`/bookings/${data.id}`);
     } catch (err) {
       setError("Could not reach the server. Please try again.");
     } finally {
@@ -291,10 +290,8 @@ export default function SeatPicker({ event }) {
               return;
             }
 
-            setConfirmed(data);
-            setHold(null);
-            setSelected([]);
-            await loadSeats();
+            // Paid and booked: go to the ticket page
+          router.push(`/bookings/${data.id}`);
           } catch (err) {
             setError("We couldn't reach the server to confirm your payment. Please check My tickets.");
           } finally {
@@ -445,25 +442,6 @@ export default function SeatPicker({ event }) {
 
       {/* Booking summary */}
       <aside className="rounded-3xl border border-line bg-white p-7 lg:sticky lg:top-24">
-        {confirmed ? (
-          <div>
-            <p className="text-sm font-semibold text-success">Booking confirmed</p>
-            <h2 className="mt-1 text-2xl font-bold">You’re going.</h2>
-            <p className="mt-4 text-ink-soft">
-              Seats <span className="font-semibold text-ink">{confirmed.seats.join(", ")}</span>
-            </p>
-            <p className="text-ink-soft">
-              {confirmed.total_amount > 0 ? "Paid" : "Total"}{" "}
-              <span className="font-semibold text-ink">{formatPrice(confirmed.total_amount)}</span>
-            </p>
-            <Button href="/my-bookings" size="lg" className="mt-6 w-full">
-              View my tickets
-            </Button>
-            <Button variant="outline" size="lg" onClick={() => setConfirmed(null)} className="mt-3 w-full">
-              Book more seats
-            </Button>
-          </div>
-        ) : (
           <div>
             {hold && (
               <div
@@ -555,7 +533,6 @@ export default function SeatPicker({ event }) {
               </>
             )}
           </div>
-        )}
       </aside>
     </div>
   );
