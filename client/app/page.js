@@ -25,7 +25,7 @@ export default function HomePage({ searchParams }) {
             Concerts, comedy, talks and more across Mumbai. Pick the exact seat you want, right from the venue map.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Button href="#events" size="lg">
+            <Button href="/explore" size="lg">
               Browse events
             </Button>
             <Button href="/my-bookings" size="lg" variant="outline">
