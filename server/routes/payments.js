@@ -138,7 +138,6 @@ router.post("/verify", requireAuth, async (req, res) => {
 
       releaseSeats(payment.event_id, payment.seat_ids, req.user.userId).catch(() => {});
       notifySeatsChanged(payment.event_id);
-      notifySalesChanged();
 
       return res.status(409).json({
         error: refunded
@@ -159,6 +158,7 @@ router.post("/verify", requireAuth, async (req, res) => {
       console.error("Could not release holds after payment:", err.message);
     });
     notifySeatsChanged(payment.event_id);
+    notifySalesChanged();
 
     // Email the ticket in the background: the user doesn't wait for it, and a failure can't undo the booking
     sendTicketEmail(result.booking.id, result.seatLabels).catch((err) => {
