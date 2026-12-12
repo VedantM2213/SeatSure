@@ -20,6 +20,11 @@ export function getRazorpay() {
   return razorpay;
 }
 
+// Tests hand in a pretend Razorpay here, so no real network call or money is involved
+export function setRazorpayClient(client) {
+  razorpay = client;
+}
+
 // Did this payment really come from Razorpay?
 // Razorpay signs "order_id|payment_id" with our secret key. We do the same and compare.
 export function isGenuinePayment(orderId, paymentId, signature) {
