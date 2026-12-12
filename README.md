@@ -1,117 +1,197 @@
 # SeatSure
 
-A full-stack event ticket booking app where users pick their exact seats on a live seat map. Built to handle the hardest part of ticketing correctly: **two people can never book the same seat**, even when they click at the same moment.
+**Book events in Mumbai and pick your exact seat on a live seat map.** A full-stack ticketing platform built to get the hard parts right: two people can never get the same seat, payments are verified on the server, and every ticket gets in exactly once.
 
-**Live demo:** https://seatsure-alpha.vercel.app
-_(The free-tier backend sleeps when idle, so the first load can take up to a minute.)_
+[![Server tests](https://github.com/VedantM2213/SeatSure/actions/workflows/server-test.yml/badge.svg)](https://github.com/VedantM2213/SeatSure/actions/workflows/server-test.yml)
+&nbsp;**[Live demo → seatsure-alpha.vercel.app](https://seatsure-alpha.vercel.app)**
+<sub>(The free-tier API sleeps when idle, so the first load can take up to a minute.)</sub>
 
-![Seat picker](docs/screenshot/seats.png)
+![Booking two seats on SeatSure, from browsing to ticket](docs/screenshots/booking-demo.gif)
+
+---
+
+## What it does
+
+**For fans**
+- **Explore** events by category, date (today / this weekend / next 30 days), price and popularity. Every filter lives in the URL, so filtered views can be shared.
+- **Pick exact seats** on a colour-coded seat map with ticket tiers (Gold, Silver, Balcony…).
+- **Seats are held for 10 minutes** while you check out, with a live countdown. Nobody else can take them.
+- **Live seat map**: seats others hold or book disappear in real time, without refreshing.
+- **Pay with Razorpay** (test mode). Prices are calculated on the server.
+- **QR ticket** with an "Add to Google Calendar" link, plus a **confirmation email**.
+- **My tickets**: upcoming, past and cancelled. Cancelling a paid booking **refunds automatically**.
+
+**For organizers**
+- **Dashboard** with tickets sold, revenue, sell-through, refunds, a 14-day sales chart and a **live feed** of new bookings.
+- **Gate scanner**: scan tickets with a phone camera. Valid, already used, wrong event or cancelled is shown in half a second, and a ticket can only ever get in once.
+- **Create events** with a seat layout and ticket tiers.
 
 ## Screenshots
 
-| Home | My bookings | Admin |
-| --- | --- | --- |
-| ![Home](docs/screenshot/landing_page.png) | ![My bookings](docs/screenshot/my_bookings.png) | ![Admin](docs/screenshot/admin_panel.png) |
+| Seat map with a live hold | QR ticket |
+| --- | --- |
+| ![Seat map](docs/screenshots/seat-map.png) | ![Ticket](docs/screenshots/ticket.png) |
 
-## Features
+| Explore with filters | Organizer dashboard |
+| --- | --- |
+| ![Explore](docs/screenshots/explore.png) | ![Dashboard](docs/screenshots/dashboard.png) |
 
-- **Browse events** with dates, venues, prices and live seat availability
-- **Interactive seat map**: select up to 6 seats, see the total update instantly
-- **Safe booking under concurrency**: row-level locking prevents double booking; the losing request gets a clear "seat just taken" message and a refreshed map
-- **Accounts**: sign up and log in with hashed passwords and JWT authentication
-- **My bookings**: view upcoming, past and cancelled bookings; cancel upcoming ones to release seats
-- **Admin dashboard**: create events with a seat layout, track seats sold and revenue, delete events
-- Loading skeletons, empty and error states, responsive layout and accessible controls
+**On a phone:** browsing, the ticket, and the gate scanner reading that ticket's QR code.
+
+![Mobile screens](docs/screenshots/mobile.png)
 
 ## Tech stack
 
 | Layer | Technology |
 | --- | --- |
-| Frontend | Next.js (App Router), React, Tailwind CSS |
-| Backend | Node.js, Express |
-| Database | PostgreSQL (node-postgres) |
+| Frontend | Next.js 16 (App Router, Server Components), React 19, Tailwind CSS 4 |
+| Backend | Node.js, Express 5 (REST API) |
+| Database | PostgreSQL (Neon) with SQL migrations |
+| Seat holds | Redis (Upstash), atomic Lua scripts with expiry |
+| Real time | Socket.IO |
+| Payments | Razorpay (test mode), HMAC-SHA256 signature verification |
+| Email | Resend |
 | Auth | bcrypt password hashing, JSON Web Tokens |
+| Testing | Node's built-in test runner, 37 integration tests, GitHub Actions CI |
+| Hosting | Vercel (frontend), Render (API) |
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    Browser["Browser<br/>Next.js on Vercel"]
+    API["Express API<br/>on Render"]
+    PG[("PostgreSQL<br/>Neon")]
+    Redis[("Redis<br/>Upstash")]
+    RZP["Razorpay"]
+    Mail["Resend"]
+
+    Browser -->|"REST / JSON"| API
+    API -.->|"Socket.IO pings"| Browser
+    API -->|"transactions"| PG
+    API -->|"10-minute seat holds"| Redis
+    API -->|"orders, refunds"| RZP
+    Browser -->|"checkout"| RZP
+    API -->|"ticket emails"| Mail
 ```
-Next.js frontend  ──HTTP/JSON──>  Express REST API  ──SQL──>  PostgreSQL
-(Server Components fetch data,     (routers: auth, events,      (users, events,
- Client Components handle           bookings, admin; JWT          seats, bookings)
- seat selection and forms)          and admin middleware)
+
+## How the hard parts work
+
+**No double booking, in two layers**
+1. **Holds (Redis):** picking seats runs one **Lua script** that checks and claims every seat atomically, with a 10-minute expiry. Either all seats are held or none are. In a test, 10 users grab one seat at the same moment and exactly 1 succeeds.
+2. **Booking (Postgres):** inside a transaction, the seat rows are locked with `SELECT … FOR UPDATE` (in id order, to avoid deadlocks) and re-checked before the booking is saved.
+
+**Payments you can trust**
+- The **server** works out the price from the seats' tiers. Any price the browser sends is ignored.
+- Razorpay's response is verified with an **HMAC-SHA256 signature** using `crypto.timingSafeEqual`, so a forged "payment succeeded" books nothing.
+- Verification is **idempotent**: the payment row is locked, and confirming twice returns the same booking.
+- If seats were somehow taken after payment, the money is **refunded automatically**. Cancelling a paid booking refunds before the transaction commits, and rolls back if the refund fails.
+
+**One entry per ticket**
+- Each ticket's QR holds a random, unguessable code (from a UUID), not the booking id.
+- Check-in is a single atomic `UPDATE … WHERE checked_in_at IS NULL`, so if five gates scan the same ticket at once, exactly one says "valid".
+- A ticket can't be cancelled after it was used at the entrance.
+
+**Also handled**
+- **Real time:** Socket.IO rooms per event. The server only sends "something changed" pings, and clients refetch data through the authenticated API.
+- **Time zones:** timestamps are `TIMESTAMPTZ`, and "today" and "this weekend" are calculated in India time even though the server runs on UTC.
+- **Safe dynamic SQL:** optional filters are built with placeholders only, and sorting uses an allow-list, since `ORDER BY` can't be parameterised.
+- **Privacy and access:** other users' bookings return 404, admin routes are protected, and the live feed only shows "Priya S.".
+
+## Testing
+
+```bash
+cd server
+npm test
 ```
 
-## How double booking is prevented
+37 integration tests start the real app and send real HTTP requests to it, backed by real PostgreSQL and Redis. Only Razorpay is replaced, with a fake that records what it was asked to do. They cover authentication, concurrent seat holds, payment verification and refunds, gate check-in races, and search filters, including SQL-injection attempts.
 
-Booking runs inside a single database transaction:
-
-1. `SELECT ... FOR UPDATE` locks the requested seat rows (ordered by id to avoid deadlocks)
-2. If any seat already has a booking, the transaction rolls back and the API returns **409 Conflict**
-3. Otherwise a booking row is inserted and the seats are linked to it
-4. `COMMIT` saves everything and releases the locks
-
-A second request for the same seats waits on the lock, then sees the seats are taken. This was verified by firing two simultaneous requests: without the lock both succeeded; with it, exactly one did.
-
-## Database schema
-
-- **users**: id, name, email (unique), password_hash, role (user/admin)
-- **events**: id, title, venue, event_date, price
-- **bookings**: id, user_id → users, event_id → events, status (confirmed/cancelled), total_amount
-- **seats**: id, event_id → events, row_label, seat_number, booking_id → bookings (NULL = free)
-
-Full definitions with constraints and indexes: [`server/schema.sql`](server/schema.sql)
-
-## API
-
-| Method | Endpoint | Access | Description |
-| --- | --- | --- | --- |
-| POST | `/api/auth/signup` | Public | Create an account |
-| POST | `/api/auth/login` | Public | Log in, returns a JWT |
-| GET | `/api/auth/me` | User | Current user's profile |
-| GET | `/api/events` | Public | List events |
-| GET | `/api/events/:id` | Public | Event details |
-| GET | `/api/events/:id/seats` | Public | Seat map with availability |
-| POST | `/api/events` | Admin | Create an event and its seats (in one transaction) |
-| DELETE | `/api/events/:id` | Admin | Delete an event |
-| POST | `/api/bookings` | User | Book seats (row-locked transaction) |
-| GET | `/api/bookings/my` | User | Current user's bookings |
-| PATCH | `/api/bookings/:id/cancel` | Owner | Cancel a booking and free its seats |
-| GET | `/api/admin/events` | Admin | Events with seats sold and revenue |
+[GitHub Actions](.github/workflows/server-test.yml) runs them on every pull request, with throwaway Postgres and Redis containers.
 
 ## Running locally
 
-**Requirements:** Node.js (LTS) and PostgreSQL.
+**You need:** Node.js 22 or newer, PostgreSQL, and a Redis URL (a free [Upstash](https://upstash.com) database works).
 
-1. Clone the repo
-   ```bash
-   git clone https://github.com/VedantM2213/SeatSure.git
-   cd SeatSure
-   ```
-2. Create a PostgreSQL database named `seatsure`, then run `server/schema.sql` on it.
-3. Start the backend
-   ```bash
-   cd server
-   npm install
-   cp .env.example .env      # then fill in your values
-   npm run dev               # http://localhost:4000
-   ```
-4. Start the frontend (in a second terminal)
-   ```bash
-   cd client
-   npm install
-   cp .env.example .env.local
-   npm run dev               # http://localhost:3000
-   ```
-5. To use the admin dashboard, sign up, then make your account an admin:
-   ```sql
-   UPDATE users SET role = 'admin' WHERE email = 'you@example.com';
-   ```
-   Log out and in again to get a token with the admin role.
+```bash
+git clone https://github.com/VedantM2213/SeatSure.git
+cd SeatSure
+```
 
-## Possible improvements
+**1. Database:** create a PostgreSQL database called `seatsure`, run [`server/schema.sql`](server/schema.sql) on it, then apply the migrations:
+```bash
+cd server
+npm install
+cp .env.example .env      # fill in your database, Redis, Razorpay test keys, etc.
+npm run migrate
+```
 
-- Temporary seat holds with expiry during checkout (e.g. Redis)
-- Payment gateway integration in test mode
-- Store the JWT in an httpOnly cookie instead of localStorage
-- Email tickets with QR codes
-- Automated tests for the booking race condition
+**2. API** (http://localhost:4000):
+```bash
+npm run dev
+```
+
+**3. Frontend** (http://localhost:3000), in a second terminal:
+```bash
+cd client
+npm install
+cp .env.example .env.local
+npm run dev
+```
+
+**4. Become an admin:** sign up, then run this in your database, and log out and back in:
+```sql
+UPDATE users SET role = 'admin' WHERE email = 'you@example.com';
+```
+
+Payments need [Razorpay test keys](https://dashboard.razorpay.com) and emails need a [Resend](https://resend.com) key. Without them, the rest of the app still works.
+
+**Tests:** create a second database called `seatsure_test`, copy `server/.env.test.example` to `server/.env.test`, then run `npm test`. The tests refuse to run on any database whose name doesn't end in `_test`.
+
+## API
+
+| Method | Endpoint | Access | What it does |
+| --- | --- | --- | --- |
+| POST | `/api/auth/signup` · `/api/auth/login` | Public | Create an account · log in (returns a JWT) |
+| GET | `/api/auth/me` | User | The logged-in user |
+| GET | `/api/events` | Public | Events, with filters: `q`, `category`, `when`, `max_price`, `sort`, `limit` |
+| GET | `/api/events/:id` · `/api/events/:id/seats` | Public | One event with its tiers · its seat map |
+| POST · DELETE | `/api/events` · `/api/events/:id` | Admin | Create an event with seats and tiers · delete one |
+| POST · DELETE | `/api/holds` | User | Hold seats for 10 minutes · release them |
+| GET | `/api/holds/:eventId` | User | Your current hold for an event |
+| POST | `/api/payments/order` | User | Start a Razorpay payment for held seats |
+| POST | `/api/payments/verify` | User | Verify the payment and book (idempotent) |
+| POST | `/api/bookings` | User | Book held free seats |
+| GET | `/api/bookings/my` · `/api/bookings/:id` | Owner | Your bookings · one ticket |
+| PATCH | `/api/bookings/:id/cancel` | Owner | Cancel, free the seats, refund if paid |
+| POST | `/api/checkin` | Admin | Scan a ticket at the gate |
+| GET | `/api/checkin/:eventId` | Admin | How many people are in |
+| GET | `/api/admin/overview` · `/api/admin/events` | Admin | Dashboard numbers · sales per event |
+
+Real-time events (Socket.IO): `seats-changed` to everyone viewing an event, and `sales-changed` to open dashboards.
+
+## Project structure
+
+```
+client/                 Next.js frontend
+  app/                  Pages (home, explore, events, seats, tickets, admin, scanner)
+  components/           Seat picker, ticket, event card, admin dashboard parts
+  lib/                  API helpers, formatting, explore filters
+server/                 Express API
+  routes/               auth, events, holds, payments, bookings, checkin, admin
+  migrations/           Numbered SQL migrations (npm run migrate)
+  tests/                Integration tests (npm test)
+  app.js · index.js     The Express app · the HTTP + Socket.IO server
+.github/workflows/      CI: runs the server tests on every pull request
+```
+
+## What I'd add next
+
+- Store the login token in an httpOnly cookie instead of localStorage
+- Razorpay webhooks, as a backup for payments confirmed while the user's browser was closed
+- Sign in with Google
+- Install as an app on phones (PWA), with tickets available offline
+
+---
+
+Built by [Vedant](https://github.com/VedantM2213), Computer Engineering, RGIT Mumbai.

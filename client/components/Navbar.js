@@ -88,10 +88,9 @@ export default function Navbar() {
 // The page links, shared by the laptop row and the phone menu
 function NavLinks({ user, pathname, mobile = false, onNavigate }) {
   const links = [
-    { href: "/", label: "Events", show: true },
+    { href: "/explore", label: "Explore", show: true },
     { href: "/my-bookings", label: "My tickets", show: !!user },
     { href: "/admin", label: "Admin", show: user?.role === "admin" },
-    { href: "/explore", label: "Explore", show: true },    
   ];
 
   return links
