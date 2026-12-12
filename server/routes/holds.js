@@ -61,8 +61,9 @@ router.post("/", requireAuth, async (req, res) => {
     // Everyone else watching this event: these seats are now on hold
     notifySeatsChanged(event_id);
 
-    // Redis deletes the hold by itself, but doesn't tell us, so remind everyone when it ends
-    setTimeout(() => notifySeatsChanged(event_id), HOLD_SECONDS * 1000 + 1000);
+    // Redis deletes the hold by itself, but doesn't tell us, so remind everyone when it ends.
+    // unref(): this reminder alone shouldn't keep the program running (so it can shut down cleanly).
+    setTimeout(() => notifySeatsChanged(event_id), HOLD_SECONDS * 1000 + 1000).unref();
 
     res.status(201).json({ event_id, seat_ids, expires_at: expiresAt.toISOString() });
   } catch (err) {
